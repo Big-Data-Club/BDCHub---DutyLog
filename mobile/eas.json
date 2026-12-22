@@ -13,7 +13,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://bdc.hpcc.vn/dutylogapiv1"
+        "EXPO_PUBLIC_API_URL": "https://bdc.hpcc.vn/dutylogapiv1",
+        "EXPO_PUBLIC_AUTH_URL": "https://bdc.hpcc.vn/apiv1"
       }
     },
     "production": {
@@ -21,7 +22,8 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://bdc.hpcc.vn/dutylogapiv1"
+        "EXPO_PUBLIC_API_URL": "https://bdc.hpcc.vn/dutylogapiv1",
+        "EXPO_PUBLIC_AUTH_URL": "https://bdc.hpcc.vn/apiv1"
       }
     },
     "production-apk": {
@@ -29,7 +31,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://bdc.hpcc.vn/dutylogapiv1"
+        "EXPO_PUBLIC_API_URL": "https://bdc.hpcc.vn/dutylogapiv1",
+        "EXPO_PUBLIC_AUTH_URL": "https://bdc.hpcc.vn/apiv1"
       }
     }
   },
