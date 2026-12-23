@@ -26,6 +26,7 @@ func performCheckinDB(
 	rds *redis.Client,
 	syncService *dutySync.OrgSyncService,
 	roomID, studentID, studentName, scanMethod, scannerID, scannerName string,
+	authorization string,
 	now time.Time,
 ) (*model.CheckInResponse, error) {
 	// 1. Resolve organisation from room
@@ -49,14 +50,18 @@ func performCheckinDB(
 	var existingName string
 	var existingValidMember bool
 	var existingSystemUser bool
+	var existingReviewReason string
 	dedupErr := db.QueryRowContext(ctx, `
-		SELECT id, check_in_at, student_name, is_valid_member, COALESCE(is_system_user, is_valid_member)
+		SELECT id, check_in_at, student_name, is_valid_member, COALESCE(is_system_user, is_valid_member), COALESCE(review_reason, '')
 		FROM duty_presence_logs
 		WHERE room_id = $1 AND student_id = $2
 		  AND (check_out_at IS NULL OR check_in_at >= $3)
 		ORDER BY check_in_at DESC LIMIT 1
-	`, roomID, studentID, now.Add(-30*time.Second)).Scan(&existingID, &existingCheckInAt, &existingName, &existingValidMember, &existingSystemUser)
+	`, roomID, studentID, now.Add(-30*time.Second)).Scan(&existingID, &existingCheckInAt, &existingName, &existingValidMember, &existingSystemUser, &existingReviewReason)
 
+	if dedupErr != nil && dedupErr != sql.ErrNoRows {
+		return nil, fmt.Errorf("presence lookup: %w", dedupErr)
+	}
 	if dedupErr == nil && existingID > 0 {
 		redisKey := fmt.Sprintf("dutylog:room:%s:active", roomID)
 		occupancy, _ := rds.ZCard(ctx, redisKey).Result()
@@ -65,7 +70,10 @@ func performCheckinDB(
 
 		alertColor := "GREEN"
 		alertMsg := fmt.Sprintf("Đã điểm danh vào phòng lúc %s (Đã bỏ qua quét trùng lặp)", existingCheckInAt.Format("15:04:05"))
-		if !existingValidMember {
+		if !existingSystemUser && !existingValidMember {
+			alertColor = "AMBER"
+			alertMsg = fmt.Sprintf("Đã ghi nhận lúc %s. Cần xem lại thông tin MSSV.", existingCheckInAt.Format("15:04:05"))
+		} else if !existingValidMember {
 			alertColor = "RED"
 			alertMsg = fmt.Sprintf("Mã số %s đã được ghi nhận lúc %s (Ngoài tổ chức, bỏ qua quét trùng)", studentID, existingCheckInAt.Format("15:04:05"))
 		}
@@ -81,6 +89,7 @@ func performCheckinDB(
 			CurrentRoomOccupancy: int(occupancy),
 			IsValidMember:        existingValidMember,
 			IsSystemUser:         existingSystemUser,
+			ReviewReason:         existingReviewReason,
 			AlertColor:           alertColor,
 			AlertMessage:         alertMsg,
 			ScannerID:            scannerID,
@@ -91,11 +100,12 @@ func performCheckinDB(
 	// 3. Verify Real User Existence & Membership in current Organization (NO HARDCODING)
 	var isValidMember = false
 	var isSystemUser = false
-	var alertColor = "RED"
-	var alertMessage = fmt.Sprintf("Mã số %s chưa có trên hệ thống", studentID)
+	reviewReason := "VERIFICATION_UNAVAILABLE"
+	alertColor := "AMBER"
+	alertMessage := "Đã ghi nhận lượt vào. Chưa xác minh được MSSV, cần xem lại."
 
 	if syncService != nil {
-		verifyRes, vErr := syncService.VerifyUser(ctx, orgID, studentID)
+		verifyRes, vErr := syncService.VerifyUser(ctx, orgID, studentID, authorization)
 		if vErr != nil {
 			log.Printf("[CHECKIN] Membership verification check error: %v", vErr)
 		} else {
@@ -105,14 +115,16 @@ func performCheckinDB(
 				studentName = verifyRes.FullName
 			}
 			if isValidMember {
+				reviewReason = ""
 				alertColor = "GREEN"
 				alertMessage = fmt.Sprintf("Xác nhận hợp lệ: %s thuộc tổ chức", studentName)
 			} else if isSystemUser {
+				reviewReason = ""
 				alertColor = "RED"
 				alertMessage = fmt.Sprintf("Người dùng %s đã có tài khoản trên hệ thống nhưng KHÔNG thuộc tổ chức này", studentName)
 			} else {
-				alertColor = "RED"
-				alertMessage = fmt.Sprintf("Mã số %s chưa có tài khoản trên hệ thống và ngoài tổ chức", studentID)
+				reviewReason = "ACCOUNT_NOT_FOUND"
+				alertMessage = "Đã ghi nhận lượt vào. Chưa tìm thấy tài khoản cho MSSV này, cần xem lại."
 			}
 		}
 	}
@@ -142,12 +154,13 @@ func performCheckinDB(
 
 	// 5. Insert presence log with scanner identity, validity flag, and system user flag
 	var presenceID int64
+	var checkInAt time.Time
 	err = db.QueryRowContext(ctx, `
 		INSERT INTO duty_presence_logs
-			(organization_id, room_id, student_id, student_name, check_in_at, scan_method, is_on_duty, scanner_id, scanner_name, is_valid_member, is_system_user)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-		RETURNING id
-	`, orgID, roomID, studentID, studentName, now, scanMethod, isOnDuty, scannerID, scannerName, isValidMember, isSystemUser).Scan(&presenceID)
+			(organization_id, room_id, student_id, student_name, check_in_at, scan_method, is_on_duty, scanner_id, scanner_name, is_valid_member, is_system_user, review_reason)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''))
+		RETURNING id, check_in_at
+	`, orgID, roomID, studentID, studentName, now, scanMethod, isOnDuty, scannerID, scannerName, isValidMember, isSystemUser, reviewReason).Scan(&presenceID, &checkInAt)
 	if err != nil {
 		return nil, fmt.Errorf("insert presence log: %w", err)
 	}
@@ -170,11 +183,12 @@ func performCheckinDB(
 		RoomID:               roomID,
 		StudentID:            studentID,
 		StudentName:          studentName,
-		CheckInAt:            now,
+		CheckInAt:            checkInAt,
 		IsOnDuty:             isOnDuty,
 		CurrentRoomOccupancy: int(occupancy),
 		IsValidMember:        isValidMember,
 		IsSystemUser:         isSystemUser,
+		ReviewReason:         reviewReason,
 		AlertColor:           alertColor,
 		AlertMessage:         alertMessage,
 		ScannerID:            scannerID,
@@ -221,7 +235,7 @@ func HandleCheckIn(db *sql.DB, rds *redis.Client, syncService *dutySync.OrgSyncS
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 		defer cancel()
 
-		result, err := performCheckinDB(ctx, db, rds, syncService, roomID, req.StudentID, req.StudentName, scanMethod, scannerID, scannerName, time.Now().UTC())
+		result, err := performCheckinDB(ctx, db, rds, syncService, roomID, req.StudentID, req.StudentName, scanMethod, scannerID, scannerName, scannerAuthorization(c), time.Now().UTC())
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -232,6 +246,13 @@ func HandleCheckIn(db *sql.DB, rds *redis.Client, syncService *dutySync.OrgSyncS
 
 		c.JSON(http.StatusOK, result)
 	}
+}
+
+func scannerAuthorization(c *gin.Context) string {
+	if c.GetInt64("user_id") > 0 {
+		return c.GetHeader("Authorization")
+	}
+	return ""
 }
 
 // HandleCheckOut processes a student exiting the room.
@@ -248,23 +269,27 @@ func HandleCheckOut(db *sql.DB, rds *redis.Client) gin.HandlerFunc {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 		defer cancel()
 
-		// Find the open presence log
-		var checkInAt time.Time
-		var logID int64
-		queryErr := db.QueryRowContext(ctx, `
-			SELECT id, check_in_at FROM duty_presence_logs
-			WHERE room_id = $1 AND student_id = $2 AND check_out_at IS NULL
-			ORDER BY check_in_at DESC LIMIT 1
-		`, roomID, req.StudentID).Scan(&logID, &checkInAt)
-
+		var checkOutAt time.Time
+		var presenceID int64
 		var durationSec int64
-		if queryErr == nil {
-			durationSec = int64(now.Sub(checkInAt).Seconds())
-			db.ExecContext(ctx, `
-				UPDATE duty_presence_logs
-				SET check_out_at = $1, duration_seconds = $2
-				WHERE id = $3
-			`, now, durationSec, logID)
+		err := db.QueryRowContext(ctx, `
+			UPDATE duty_presence_logs
+			SET check_out_at = GREATEST($3::timestamptz, check_in_at),
+			    duration_seconds = GREATEST(0, FLOOR(EXTRACT(EPOCH FROM ($3::timestamptz - check_in_at))))
+			WHERE id = (
+				SELECT id FROM duty_presence_logs
+				WHERE room_id = $1 AND student_id = $2 AND check_out_at IS NULL
+				ORDER BY check_in_at DESC, id DESC LIMIT 1
+			) AND check_out_at IS NULL
+			RETURNING id, check_out_at, duration_seconds
+		`, roomID, req.StudentID, now).Scan(&presenceID, &checkOutAt, &durationSec)
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusConflict, gin.H{"error": "Không tìm thấy lượt vào chưa kết thúc cho MSSV này."})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Không lưu được lượt rời phòng."})
+			return
 		}
 
 		// Remove from Redis ZSET by prefix match on student_id
@@ -283,9 +308,10 @@ func HandleCheckOut(db *sql.DB, rds *redis.Client) gin.HandlerFunc {
 
 		c.JSON(http.StatusOK, model.CheckOutResponse{
 			Success:              true,
+			PresenceID:           presenceID,
 			RoomID:               roomID,
 			StudentID:            req.StudentID,
-			CheckOutAt:           now,
+			CheckOutAt:           checkOutAt,
 			DurationSeconds:      durationSec,
 			CurrentRoomOccupancy: int(occupancy),
 		})

@@ -10,7 +10,7 @@ import {
   Alert,
 } from "react-native";
 import { Room, DutyShiftRecord, User } from "../types";
-import { startDutyShift, endDutyShift, fetchCurrentShift } from "../api/client";
+import { endDutyShift, fetchCurrentShift } from "../api/client";
 
 interface Props {
   user: User;
@@ -50,23 +50,6 @@ export const DutyRoomActionsScreen: React.FC<Props> = ({
       console.warn("Failed to load shift status:", e);
     } finally {
       setLoadingShift(false);
-    }
-  };
-
-  const handleStartShift = async () => {
-    setActionLoading(true);
-    try {
-      const shift = await startDutyShift(room.id, {
-        id: String(user.id),
-        name: user.name,
-        email: user.email,
-      });
-      setActiveShift(shift);
-      Alert.alert("Ca trực đã bắt đầu", `Người trực: ${user.name}\nPhòng: ${room.name}`);
-    } catch (err: any) {
-      Alert.alert("Lỗi", err.message || "Không thể bắt đầu ca trực");
-    } finally {
-      setActionLoading(false);
     }
   };
 
@@ -148,19 +131,8 @@ export const DutyRoomActionsScreen: React.FC<Props> = ({
                 <Text style={styles.shiftStatusIdle}>CHƯA CÓ CA TRỰC</Text>
               </View>
               <Text style={styles.shiftHintText}>
-                Hãy bắt đầu ca trực để quét điểm danh sinh viên vào phòng.
+                Bắt đầu ca từ mục Ca trực của tôi.
               </Text>
-              <TouchableOpacity
-                style={styles.startShiftBtn}
-                onPress={handleStartShift}
-                disabled={actionLoading}
-              >
-                {actionLoading ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Text style={styles.startShiftBtnText}>▶ Bắt đầu ca trực ngay</Text>
-                )}
-              </TouchableOpacity>
             </View>
           )}
         </View>
@@ -360,17 +332,6 @@ const styles = StyleSheet.create({
     color: "#94A3B8",
     marginTop: 2,
     marginBottom: 12,
-  },
-  startShiftBtn: {
-    backgroundColor: "#10B981",
-    borderRadius: 10,
-    paddingVertical: 10,
-    alignItems: "center",
-  },
-  startShiftBtnText: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "700",
   },
   sectionHeader: {
     fontSize: 14,

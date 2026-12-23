@@ -8,80 +8,125 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/model"
+	"github.com/gin-gonic/gin"
 )
 
 // HandleStartShift starts a duty shift for a staff member in a room.
 // POST /api/v1/rooms/:room_id/shift/start
 func HandleStartShift(db *sql.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		roomID := c.Param("room_id")
 		var req model.StartShiftRequest
-		_ = c.ShouldBindJSON(&req)
-
-		// If staff info not provided in body, extract from authenticated context
-		if req.DutyStaffID == "" {
-			if uid, ok := c.Get("user_id"); ok {
-				req.DutyStaffID = fmt.Sprintf("%v", uid)
-			}
-		}
-		if req.DutyStaffEmail == "" {
-			if email, ok := c.Get("user_email"); ok {
-				req.DutyStaffEmail = fmt.Sprintf("%v", email)
-			}
-		}
-		if req.DutyStaffName == "" {
-			req.DutyStaffName = req.DutyStaffEmail
-			if req.DutyStaffName == "" {
-				req.DutyStaffName = "Duty Staff " + req.DutyStaffID
-			}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Cần chọn ca đã đăng ký."})
+			return
 		}
 
+		userID := c.GetInt64("user_id")
+		if userID <= 0 {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Vui lòng đăng nhập lại."})
+			return
+		}
+		roomID := c.Param("room_id")
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 		defer cancel()
 
-		// Resolve org ID from room
-		var orgID int64
-		err := db.QueryRowContext(ctx, `SELECT organization_id FROM rooms WHERE id = $1 AND is_active = true`, roomID).Scan(&orgID)
+		fail := func() {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Không thể bắt đầu ca. Vui lòng thử lại."})
+		}
+		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "room not found or inactive"})
+			fail()
+			return
+		}
+		defer tx.Rollback()
+		// Use the same per-user lock as booking to serialize concurrent starts.
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, userID); err != nil {
+			fail()
 			return
 		}
 
 		now := time.Now().UTC()
-
-		// End any stale active shifts for this staff in this room
-		_, _ = db.ExecContext(ctx, `
-			UPDATE duty_shift_records
-			SET end_time = $1, status = 'COMPLETED'
-			WHERE room_id = $2 AND duty_staff_id = $3 AND status = 'ACTIVE'
-		`, now, roomID, req.DutyStaffID)
-
-		// Insert new active shift
-		var shiftID int64
-		err = db.QueryRowContext(ctx, `
-			INSERT INTO duty_shift_records (organization_id, room_id, duty_staff_id, duty_staff_name, duty_staff_email, start_time, status)
-			VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE')
-			RETURNING id
-		`, orgID, roomID, req.DutyStaffID, req.DutyStaffName, req.DutyStaffEmail, now).Scan(&shiftID)
-
+		var orgID int64
+		var inWindow bool
+		var name, email string
+		err = tx.QueryRowContext(ctx, `
+			SELECT b.organization_id,
+			       ($4::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh') >= b.duty_date + s.starts_at
+			       AND ($4::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh') < b.duty_date + s.ends_at,
+			       COALESCE(NULLIF(m.full_name, ''), NULLIF(m.email, ''), m.user_id::text),
+			       COALESCE(m.email, '')
+			FROM duty_registrations b
+			JOIN duty_slots s ON s.id = b.slot_id AND s.room_id = b.room_id AND s.organization_id = b.organization_id
+			JOIN rooms r ON r.id = b.room_id AND r.organization_id = b.organization_id AND r.is_active
+			JOIN organizations o ON o.id = b.organization_id AND o.is_active
+			JOIN organization_members m ON m.organization_id = b.organization_id AND m.user_id = b.user_id
+			WHERE b.id = $1 AND b.user_id = $2 AND b.room_id = $3 AND b.status = 'BOOKED' AND s.is_active
+			FOR UPDATE OF b
+		`, req.RegistrationID, userID, roomID, now).Scan(&orgID, &inWindow, &name, &email)
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Bạn cần đăng ký ca còn hiệu lực tại phòng này."})
+			return
+		}
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to start shift: " + err.Error()})
+			fail()
 			return
 		}
 
-		c.JSON(http.StatusOK, gin.H{
-			"success":          true,
-			"shift_id":         shiftID,
-			"room_id":          roomID,
-			"organization_id":  orgID,
-			"duty_staff_id":    req.DutyStaffID,
-			"duty_staff_name":  req.DutyStaffName,
-			"duty_staff_email": req.DutyStaffEmail,
-			"start_time":       now,
-			"status":           "ACTIVE",
-		})
+		staffID := strconv.FormatInt(userID, 10)
+		shift := model.DutyShiftRecord{
+			OrganizationID: orgID, RoomID: roomID, DutyStaffID: staffID,
+			DutyStaffName: name, DutyStaffEmail: email, StartTime: now, Status: "ACTIVE",
+		}
+		err = tx.QueryRowContext(ctx, `
+			SELECT id, duty_staff_name, COALESCE(duty_staff_email, ''), start_time, status, created_at
+			FROM duty_shift_records WHERE registration_id = $1
+		`, req.RegistrationID).Scan(&shift.ID, &shift.DutyStaffName, &shift.DutyStaffEmail, &shift.StartTime, &shift.Status, &shift.CreatedAt)
+		switch err {
+		case nil:
+			if shift.Status != "ACTIVE" {
+				c.JSON(http.StatusConflict, gin.H{"error": "Ca này đã kết thúc."})
+				return
+			}
+		case sql.ErrNoRows:
+			if !inWindow {
+				c.JSON(http.StatusConflict, gin.H{"error": "Chỉ có thể bắt đầu trong khung giờ đã đăng ký."})
+				return
+			}
+			var active bool
+			if err := tx.QueryRowContext(ctx, `
+				SELECT EXISTS(SELECT 1 FROM duty_shift_records WHERE duty_staff_id = $1 AND status = 'ACTIVE')
+			`, staffID).Scan(&active); err != nil {
+				fail()
+				return
+			}
+			if active {
+				c.JSON(http.StatusConflict, gin.H{"error": "Hãy kết thúc ca đang trực trước khi bắt đầu ca mới."})
+				return
+			}
+			err = tx.QueryRowContext(ctx, `
+				INSERT INTO duty_shift_records
+					(organization_id, room_id, duty_staff_id, duty_staff_name, duty_staff_email, start_time, status, registration_id)
+				VALUES ($1, $2, $3, $4, $5, $6, 'ACTIVE', $7)
+				RETURNING id, created_at
+			`, orgID, roomID, staffID, name, email, now, req.RegistrationID).Scan(&shift.ID, &shift.CreatedAt)
+			if err != nil {
+				fail()
+				return
+			}
+		default:
+			fail()
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			fail()
+			return
+		}
+		c.JSON(http.StatusOK, struct {
+			model.DutyShiftRecord
+			Success bool  `json:"success"`
+			ShiftID int64 `json:"shift_id"`
+		}{DutyShiftRecord: shift, Success: true, ShiftID: shift.ID})
 	}
 }
 
@@ -175,8 +220,8 @@ func HandleGetCurrentShift(db *sql.DB) gin.HandlerFunc {
 			SELECT id, organization_id, room_id, duty_staff_id, duty_staff_name, COALESCE(duty_staff_email, ''), start_time, end_time, status
 			FROM duty_shift_records
 			WHERE room_id = $1 AND status = 'ACTIVE'
-			ORDER BY start_time DESC LIMIT 1
-		`, roomID).Scan(
+			ORDER BY (duty_staff_id = $2) DESC, start_time DESC LIMIT 1
+		`, roomID, strconv.FormatInt(c.GetInt64("user_id"), 10)).Scan(
 			&record.ID, &record.OrganizationID, &record.RoomID,
 			&record.DutyStaffID, &record.DutyStaffName, &record.DutyStaffEmail,
 			&record.StartTime, &endTime, &record.Status,

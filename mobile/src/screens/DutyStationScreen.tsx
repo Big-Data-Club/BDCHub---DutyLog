@@ -1,3 +1,4 @@
+import { presenceReviewDetail } from "../ui/presence";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   View,
@@ -23,7 +24,6 @@ import {
 import {
   fetchOccupancy,
   performCheckOut,
-  startDutyShift,
   endDutyShift,
   fetchCurrentShift,
   fetchPresenceHistory,
@@ -33,6 +33,7 @@ import {
 } from "../api/client";
 import {
   getStationCache,
+  recordCheckOut,
   updateStationCache,
   subscribeToStationStore,
 } from "../api/stationStore";
@@ -57,7 +58,7 @@ export interface UnifiedTimelineEvent {
   timeString: string;
   rawTimestamp: number;
   badge: string;
-  status: "success" | "danger" | "neutral" | "info";
+  status: "success" | "danger" | "neutral" | "info" | "review";
   studentId?: string;
   studentName?: string;
   isSystemUser?: boolean;
@@ -317,16 +318,17 @@ export const DutyStationScreen: React.FC<Props> = ({
 
     // 2. Presence records
     presenceHistory.forEach((p) => {
+      const review = presenceReviewDetail(p);
       const inMs = new Date(p.check_in_at).getTime();
       events.push({
         id: `checkin-${p.id}`,
         type: "CHECK_IN",
         title: `${p.student_name} (${p.student_id})`,
-        subtitle: `Quét bởi: ${resolveDisplayName(p.scanner_name)}`,
+        subtitle: review || `Quét bởi: ${resolveDisplayName(p.scanner_name)}`,
         timeString: formatClockTime(inMs),
         rawTimestamp: isNaN(inMs) ? Date.now() : inMs,
-        badge: p.is_valid_member ? "Trong tổ chức" : "Ngoài tổ chức",
-        status: p.is_valid_member ? "success" : "danger",
+        badge: review ? "Cần xem lại" : p.is_valid_member ? "Trong tổ chức" : "Ngoài tổ chức",
+        status: review ? "review" : p.is_valid_member ? "success" : "danger",
         studentId: p.student_id,
         studentName: p.student_name,
         isSystemUser: p.is_system_user,
@@ -366,54 +368,6 @@ export const DutyStationScreen: React.FC<Props> = ({
   }, [dutyHistory, presenceHistory, liveEvents, room.name]);
 
   // ── Write-Ahead Optimistic Handlers (Instant 0ms Feedback + Async Sync) ────
-  const handleStartShift = async () => {
-    if (actionLoading) return;
-    const nowMs = Date.now();
-    const tempShiftId = -nowMs;
-    const optimisticShift: DutyShiftRecord = {
-      id: tempShiftId,
-      organization_id: organization.id,
-      room_id: room.id,
-      duty_staff_id: String(user.id),
-      duty_staff_name: displayName,
-      duty_staff_email: user.email,
-      start_time: new Date(nowMs).toISOString(),
-      end_time: null,
-      status: "ACTIVE",
-      duration_seconds: 0,
-      created_at: new Date(nowMs).toISOString(),
-    };
-
-    // 1. Write-Ahead Optimistic Updates (0ms latency into global cache + reactive state)
-    updateStationCache(room.id, (prev) => ({
-      activeShift: optimisticShift,
-      dutyHistory: [optimisticShift, ...prev.dutyHistory],
-    }));
-
-    // 2. Background Sync (asynchronous, non-blocking)
-    try {
-      const shift = await startDutyShift(room.id, {
-        id: String(user.id),
-        name: displayName,
-        email: user.email,
-      });
-      // Replace temporary optimistic shift with confirmed server record
-      updateStationCache(room.id, (prev) => ({
-        activeShift: shift,
-        dutyHistory: prev.dutyHistory.map((s) => (s.id === tempShiftId ? shift : s)),
-      }));
-      // Background silent data sync without full reload
-      silentSyncLatest();
-    } catch (err: any) {
-      // Rollback on failure
-      updateStationCache(room.id, (prev) => ({
-        activeShift: null,
-        dutyHistory: prev.dutyHistory.filter((s) => s.id !== tempShiftId),
-      }));
-      Alert.alert("Lỗi", err.message || "Không thể bắt đầu ca trực");
-    }
-  };
-
   const handleEndShift = () => {
     if (!activeShift) return;
     Alert.alert(
@@ -476,64 +430,16 @@ export const DutyStationScreen: React.FC<Props> = ({
   };
 
   const handleQuickCheckOut = async (studentId: string) => {
-    const nowMs = Date.now();
-    const leavingOccupant = occupants.find((o) => o.student_id === studentId);
-    const inMs = leavingOccupant ? new Date(leavingOccupant.check_in_at).getTime() : nowMs;
-    const staySecs = Math.max(0, Math.round((nowMs - inMs) / 1000));
-    const tempPresenceId = -nowMs;
-
-    // 1. Write-Ahead: Instantly remove from occupants and append to history (0ms latency)
-    updateStationCache(room.id, (prev) => {
-      const newOccupants = prev.occupants.filter((o) => o.student_id !== studentId);
-      let newPresence = prev.presenceHistory;
-      if (leavingOccupant) {
-        const completedItem: PresenceHistoryItem = {
-          id: tempPresenceId,
-          organization_id: organization.id,
-          room_id: room.id,
-          student_id: leavingOccupant.student_id,
-          student_name: leavingOccupant.student_name,
-          check_in_at: leavingOccupant.check_in_at,
-          check_out_at: new Date(nowMs).toISOString(),
-          duration_seconds: staySecs,
-          scan_method: "BARCODE",
-          is_on_duty: false,
-          scanner_id: String(user.id),
-          scanner_name: displayName,
-          is_valid_member: leavingOccupant.is_valid_member ?? true,
-          is_system_user: leavingOccupant.is_system_user,
-          created_at: new Date(nowMs).toISOString(),
-        };
-        newPresence = [completedItem, ...newPresence];
-      }
-      return {
-        occupants: newOccupants,
-        presenceHistory: newPresence,
-      };
-    });
-
-    // 2. Background Sync (asynchronous, non-blocking)
+    if (actionLoading) return;
+    setActionLoading(true);
     try {
       const result = await performCheckOut(room.id, studentId);
-      if (result.duration_seconds) {
-        updateStationCache(room.id, (prev) => ({
-          presenceHistory: prev.presenceHistory.map((p) =>
-            p.id === tempPresenceId
-              ? { ...p, duration_seconds: result.duration_seconds }
-              : p
-          ),
-        }));
-      }
+      recordCheckOut(room.id, result);
       silentSyncLatest();
-    } catch (err: any) {
-      // Rollback on failure
-      if (leavingOccupant) {
-        updateStationCache(room.id, (prev) => ({
-          occupants: [leavingOccupant, ...prev.occupants],
-          presenceHistory: prev.presenceHistory.filter((p) => p.id !== tempPresenceId),
-        }));
-      }
-      Alert.alert("Lỗi", err.message || "Không thể check-out sinh viên");
+    } catch (err) {
+      Alert.alert("Lỗi", err instanceof Error ? err.message : "Không thể check-out sinh viên");
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -657,22 +563,10 @@ export const DutyStationScreen: React.FC<Props> = ({
           ) : (
             <View style={styles.idleShiftIsland}>
               <View style={styles.idleShiftInfoCol}>
-                <Text style={styles.idleShiftSubtitle}>Sẵn sàng nhận phòng</Text>
+                <Text style={styles.idleShiftSubtitle}>Bắt đầu ca từ mục Ca trực của tôi</Text>
                 <Text style={styles.idleShiftStaffText}>{displayName}</Text>
               </View>
 
-              <TouchableOpacity
-                style={styles.startShiftPrimaryBtn}
-                onPress={handleStartShift}
-                disabled={actionLoading}
-                activeOpacity={0.85}
-              >
-                {actionLoading ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Text style={styles.startShiftPrimaryText}>Bắt đầu ca trực</Text>
-                )}
-              </TouchableOpacity>
             </View>
           )}
 
@@ -843,6 +737,7 @@ export const DutyStationScreen: React.FC<Props> = ({
                             styles.timelineBullet,
                             item.status === "success" && styles.timelineBulletSuccess,
                             item.status === "danger" && styles.timelineBulletDanger,
+                            item.status === "review" && styles.timelineBulletReview,
                             item.status === "neutral" && styles.timelineBulletNeutral,
                           ]}
                         />
@@ -908,6 +803,7 @@ export const DutyStationScreen: React.FC<Props> = ({
                                   styles.timelineBadge,
                                   item.status === "success" && styles.timelineBadgeSuccess,
                                   item.status === "danger" && styles.timelineBadgeDanger,
+                                  item.status === "review" && styles.timelineBadgeReview,
                                   item.status === "neutral" && styles.timelineBadgeNeutral,
                                 ]}
                               >
@@ -916,6 +812,7 @@ export const DutyStationScreen: React.FC<Props> = ({
                                     styles.timelineBadgeText,
                                     item.status === "success" && styles.timelineBadgeTextSuccess,
                                     item.status === "danger" && styles.timelineBadgeTextDanger,
+                                    item.status === "review" && styles.timelineBadgeTextReview,
                                     item.status === "neutral" && styles.timelineBadgeTextNeutral,
                                   ]}
                                 >
@@ -1018,6 +915,7 @@ export const DutyStationScreen: React.FC<Props> = ({
 
                     <TouchableOpacity
                       style={styles.checkoutBtn}
+                      disabled={actionLoading}
                       onPress={() => handleQuickCheckOut(occ.student_id)}
                       activeOpacity={0.8}
                     >
@@ -1307,18 +1205,6 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     marginTop: 2,
   },
-  startShiftPrimaryBtn: {
-    backgroundColor: "#2563EB",
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 8,
-  },
-  startShiftPrimaryText: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-
   // ── 2. Scan Ribbon ────────────────────────────────────────────────────────
   scanRibbon: {
     backgroundColor: "#FFFFFF",
@@ -1516,6 +1402,7 @@ const styles = StyleSheet.create({
   timelineBulletSuccess: {
     backgroundColor: "#10B981",
   },
+  timelineBulletReview: { backgroundColor: "#F59E0B" },
   timelineBulletDanger: {
     backgroundColor: "#EF4444",
   },
@@ -1564,6 +1451,8 @@ const styles = StyleSheet.create({
   timelineBadgeSuccess: {
     backgroundColor: "#ECFDF5",
   },
+  timelineBadgeReview: { backgroundColor: "#FEF3C7" },
+  timelineBadgeTextReview: { color: "#92400E" },
   timelineBadgeDanger: {
     backgroundColor: "#FEF2F2",
   },

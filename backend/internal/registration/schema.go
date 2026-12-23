@@ -39,6 +39,8 @@ func Migrate(db *sql.DB) error {
  CREATE UNIQUE INDEX IF NOT EXISTS uq_duty_active_booking ON duty_registrations(slot_id, duty_date, user_id) WHERE status = 'BOOKED';
  CREATE INDEX IF NOT EXISTS idx_duty_registrations_capacity ON duty_registrations(slot_id, duty_date) WHERE status = 'BOOKED';
  CREATE INDEX IF NOT EXISTS idx_duty_registrations_user ON duty_registrations(user_id, duty_date DESC);
+	 ALTER TABLE duty_shift_records ADD COLUMN IF NOT EXISTS registration_id BIGINT REFERENCES duty_registrations(id);
+	 CREATE UNIQUE INDEX IF NOT EXISTS uq_duty_shift_registration ON duty_shift_records(registration_id);
  `
 	if _, err := db.Exec(ddl); err != nil {
 		return fmt.Errorf("V004 duty registrations: %w", err)

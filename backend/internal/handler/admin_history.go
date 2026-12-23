@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/model"
+	"github.com/gin-gonic/gin"
 )
 
 // HandleAdminInspectionHierarchy returns the full bottom-up inspection hierarchy:
@@ -95,7 +95,7 @@ func HandleAdminRoomPresenceHistory(db *sql.DB) gin.HandlerFunc {
 		rows, err := db.QueryContext(ctx, `
 			SELECT id, organization_id, room_id, student_id, student_name, check_in_at, check_out_at,
 			       duration_seconds, scan_method, is_on_duty, COALESCE(scanner_id, ''), COALESCE(scanner_name, ''),
-			       is_valid_member, created_at, COALESCE(is_system_user, is_valid_member)
+			       is_valid_member, created_at, COALESCE(is_system_user, is_valid_member), COALESCE(review_reason, '')
 			FROM duty_presence_logs
 			WHERE room_id = $1
 			ORDER BY check_in_at DESC
@@ -118,7 +118,7 @@ func HandleAdminRoomPresenceHistory(db *sql.DB) gin.HandlerFunc {
 				&item.StudentID, &item.StudentName, &item.CheckInAt, &checkOutAt,
 				&durationSec, &item.ScanMethod, &item.IsOnDuty,
 				&item.ScannerID, &item.ScannerName, &item.IsValidMember, &item.CreatedAt,
-				&item.IsSystemUser,
+				&item.IsSystemUser, &item.ReviewReason,
 			); err != nil {
 				continue
 			}
@@ -134,9 +134,9 @@ func HandleAdminRoomPresenceHistory(db *sql.DB) gin.HandlerFunc {
 		}
 
 		c.JSON(http.StatusOK, gin.H{
-			"room_id":  roomID,
-			"count":    len(items),
-			"history":  items,
+			"room_id": roomID,
+			"count":   len(items),
+			"history": items,
 		})
 	}
 }
@@ -195,9 +195,9 @@ func HandleAdminRoomDutyHistory(db *sql.DB) gin.HandlerFunc {
 		}
 
 		c.JSON(http.StatusOK, gin.H{
-			"room_id":  roomID,
-			"count":    len(shifts),
-			"shifts":   shifts,
+			"room_id": roomID,
+			"count":   len(shifts),
+			"shifts":  shifts,
 		})
 	}
 }

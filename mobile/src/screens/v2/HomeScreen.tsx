@@ -5,6 +5,7 @@ import type { DutyShiftRecord, Organization, PresenceHistoryItem, Room, User } f
 import { fetchCurrentShift, fetchOccupancy, fetchPresenceHistory, endDutyShift, resolveDisplayName } from '../../api/client';
 import { ActionButton, Card, Chip, Empty, Heading, SmallLabel, Spinner, textStyles } from '../../ui/Kit';
 import { clock, elapsed, palette, roomShort } from '../../ui/theme';
+import { presenceEvents, presenceReviewDetail } from '../../ui/presence';
 
 interface Props {
   user: User; organization: Organization; rooms: Room[]; selectedRoom: Room | null;
@@ -34,7 +35,7 @@ export const HomeScreen: React.FC<Props> = ({ user, organization, rooms, selecte
       setShift(active && String(active.duty_staff_id) === String(user.id) ? active : null);
     }
     if (occupants.status === 'fulfilled') setOccupancy(occupants.value.length);
-    if (events.status === 'fulfilled') setActivity(events.value.slice(0, 4));
+    if (events.status === 'fulfilled') setActivity(events.value);
   }, [selectedRoom?.id, user.id]);
   useEffect(() => { setLoading(true); load().finally(() => setLoading(false)); }, [load]);
   const refresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
@@ -76,13 +77,13 @@ export const HomeScreen: React.FC<Props> = ({ user, organization, rooms, selecte
       <Shortcut Icon={History} color={palette.muted} bg={palette.bg} title="Lịch sử" action={onShifts}/></Card>
     <Heading title="Hoạt động gần đây" link="Xem tất cả" onLink={onActivity}/>
     <Card style={{ paddingVertical: 6 }}>
-      {activity.length ? activity.map((item, i) => {
-        const out = !!item.check_out_at;
-        return <View key={item.id + ':' + i} style={[styles.activityRow, i > 0 && styles.rowBorder]}>
+      {activity.length ? presenceEvents(activity).slice(0, 4).map(({ id, record: item, timestamp, left: out }, i) => {
+        const review = presenceReviewDetail(item);
+        return <View key={id} style={[styles.activityRow, i > 0 && styles.rowBorder]}>
           <View style={[styles.smallIcon, { backgroundColor: out ? palette.orangeWash : palette.greenWash }]}><DoorOpen size={19} color={out ? palette.orange : palette.green}/></View>
           <View style={{ flex: 1 }}><Text style={styles.name} numberOfLines={1}>{item.student_name || item.student_id}</Text>
             <Text style={styles.meta} numberOfLines={1}>MSSV {item.student_id} · {roomShort(selectedRoom!)}</Text></View>
-          <View style={{ alignItems: 'flex-end', gap: 5 }}><Text style={styles.time}>{clock(out ? item.check_out_at : item.check_in_at)}</Text><Chip title={out ? 'Rời phòng' : 'Vào phòng'} tone={out ? 'orange' : 'green'}/></View>
+          <View style={{ alignItems: 'flex-end', gap: 5 }}><Text style={styles.time}>{clock(timestamp)}</Text><Chip title={out ? 'Rời phòng' : 'Vào phòng'} tone={out || review ? 'orange' : 'green'}/>{review && <Chip title="Cần xem lại" tone="orange"/>}</View>
         </View>;
       }) : <Empty title="Chưa có lượt điểm danh" description="Hoạt động của phòng sẽ xuất hiện tại đây."/>}
     </Card>

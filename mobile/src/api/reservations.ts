@@ -10,7 +10,7 @@ export type Availability = { organization_id: number; room_id: string; date: str
 export type DutyRegistration = {
   id: number; user_id: number; organization_id: number; room_id: string; room_name: string;
   slot_id: number; label: string; duty_date: string; starts_at: string; ends_at: string;
-  status: 'BOOKED' | 'CANCELLED'; created_at: string;
+  status: 'BOOKED' | 'CANCELLED'; created_at: string; has_started: boolean;
 };
 export type CreateRegistration = { id: number; status: string; room_id: string; slot_id: number; duty_date: string; replayed: boolean };
 export class ReservationApiError extends Error {

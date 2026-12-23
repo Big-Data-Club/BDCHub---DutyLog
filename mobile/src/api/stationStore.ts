@@ -71,101 +71,48 @@ export function updateStationCache(
   return next;
 }
 
-// ── Write-Ahead helper: Record Check-in directly from Scanner Screen ─────────
-export function recordCheckInOptimistic(
-  roomId: string,
-  result: CheckInResult,
-  scannerName: string,
-  organizationId: number = 0
-) {
-  const now = new Date();
-  const nowMs = now.getTime();
-  const sId = result.student_id;
-  const sName = result.student_name || `MSSV ${sId}`;
-
-  updateStationCache(roomId, (prev) => {
-    // 1. Upsert occupant in memory
-    const existingIndex = prev.occupants.findIndex((o) => o.student_id === sId);
-    let newOccupants = [...prev.occupants];
-    const newOccupant: Occupant = {
-      student_id: sId,
-      student_name: sName,
-      check_in_at: now.toISOString(),
-      is_on_duty: result.is_on_duty ?? false,
+export function recordCheckIn(roomId: string, result: CheckInResult) {
+  updateStationCache(roomId, prev => {
+    if (prev.presenceHistory.some(item => item.id === result.presence_id)) return {};
+    const occupant: Occupant = {
+      student_id: result.student_id,
+      student_name: result.student_name,
+      check_in_at: result.check_in_at,
+      is_on_duty: result.is_on_duty,
       is_valid_member: result.is_valid_member,
       is_system_user: result.is_system_user,
     };
-    if (existingIndex >= 0) {
-      newOccupants[existingIndex] = newOccupant;
-    } else {
-      newOccupants = [newOccupant, ...newOccupants];
-    }
-
-    // 2. Prepend presence item in memory
-    const tempPresenceItem: PresenceHistoryItem = {
-      id: -nowMs,
-      organization_id: organizationId,
+    const item: PresenceHistoryItem = {
+      ...occupant,
+      id: result.presence_id,
+      organization_id: 0,
       room_id: roomId,
-      student_id: sId,
-      student_name: sName,
-      check_in_at: now.toISOString(),
       check_out_at: null,
       duration_seconds: null,
       scan_method: "SCAN",
-      is_on_duty: false,
-      scanner_id: "0",
-      scanner_name: scannerName,
+      scanner_id: result.scanner_id ?? "",
+      scanner_name: result.scanner_name ?? "Trực ban",
       is_valid_member: result.is_valid_member,
-      is_system_user: result.is_system_user,
-      created_at: now.toISOString(),
+      review_reason: result.review_reason,
+      created_at: result.check_in_at,
     };
-
     return {
-      occupants: newOccupants,
-      presenceHistory: [tempPresenceItem, ...prev.presenceHistory],
+      occupants: [occupant, ...prev.occupants.filter(o => o.student_id !== result.student_id)],
+      presenceHistory: [item, ...prev.presenceHistory],
     };
   });
 }
 
-// ── Write-Ahead helper: Record Check-out directly from Scanner Screen ────────
-export function recordCheckOutOptimistic(
-  roomId: string,
-  result: CheckOutResult,
-  scannerName: string,
-  organizationId: number = 0
-) {
-  const now = new Date();
-  const nowMs = now.getTime();
-  const sId = result.student_id;
-
-  updateStationCache(roomId, (prev) => {
-    // 1. Remove occupant from memory
-    const leaving = prev.occupants.find((o) => o.student_id === sId);
-    const newOccupants = prev.occupants.filter((o) => o.student_id !== sId);
-
-    // 2. Prepend check-out item in memory
-    const staySecs = result.duration_seconds || 1800;
-    const tempPresenceItem: PresenceHistoryItem = {
-      id: -nowMs,
-      organization_id: organizationId,
-      room_id: roomId,
-      student_id: sId,
-      student_name: leaving?.student_name || `MSSV ${sId}`,
-      check_in_at: leaving?.check_in_at || new Date(nowMs - staySecs * 1000).toISOString(),
-      check_out_at: now.toISOString(),
-      duration_seconds: staySecs,
-      scan_method: "SCAN",
-      is_on_duty: false,
-      scanner_id: "0",
-      scanner_name: scannerName,
-      is_valid_member: leaving?.is_valid_member ?? true,
-      is_system_user: leaving?.is_system_user,
-      created_at: now.toISOString(),
-    };
-
+export function recordCheckOut(roomId: string, result: CheckOutResult) {
+  updateStationCache(roomId, prev => {
+    const existing = prev.presenceHistory.find(item =>
+      result.presence_id ? item.id === result.presence_id : item.student_id === result.student_id && !item.check_out_at
+    );
     return {
-      occupants: newOccupants,
-      presenceHistory: [tempPresenceItem, ...prev.presenceHistory],
+      occupants: prev.occupants.filter(o => o.student_id !== result.student_id),
+      presenceHistory: prev.presenceHistory.map(item => item === existing
+        ? { ...item, check_out_at: result.check_out_at, duration_seconds: result.duration_seconds }
+        : item),
     };
   });
 }

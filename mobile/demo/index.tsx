@@ -53,7 +53,11 @@ function DemoApp() {
   return <View style={{ flex: 1, backgroundColor: '#F2F4F8' }}>
     {route === 'APP' && <Page scroll={false} footer={<Tabs active={tab} navigate={changeTab} />}>
       {tab === 'HOME' && <HomeScreen key={revision} user={demoUser} organization={demoOrg} rooms={demoRooms} selectedRoom={room} onSelectRoom={picker} onRegister={register} onScan={() => setRoute('SCAN')} onQR={qr} onShifts={() => setTab('SHIFTS')} onActivity={() => setTab('ACTIVITY')} onProfile={() => setTab('PROFILE')} />}
-      {tab === 'SHIFTS' && <ShiftsScreen user={demoUser} rooms={demoRooms} onRegister={register} onSelectRoom={picker} />}
+      {tab === 'SHIFTS' && <ShiftsScreen user={demoUser} rooms={demoRooms} onRegister={register} onSelectRoom={picker} onStarted={booking => {
+        const startedRoom = demoRooms.find(r => r.id === booking.room_id);
+        if (startedRoom) setRoom(startedRoom);
+        home();
+      }} />}
       {tab === 'ACTIVITY' && <ActivityScreen user={demoUser} rooms={demoRooms} />}
       {tab === 'PROFILE' && <ProfileScreen user={demoUser} organization={demoOrg} onQR={qr} onShifts={() => setTab('SHIFTS')} onOrg={() => setRoute('ORG')} onLogout={() => { resetDemo(); home(); }} onLegacy={() => setRoute('STATION')} onAdmin={picker} />}
     </Page>}

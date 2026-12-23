@@ -14,8 +14,10 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSCameraUsageDescription": "Camera permission is required to scan student card barcodes for room check in."
-      }
+        "NSCameraUsageDescription": "Camera permission is required to scan student card barcodes for room check in.",
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "bundleIdentifier": "com.bigdataclub.clbcheckin"
     },
     "android": {
       "package": "com.bigdataclub.clbcheckin",

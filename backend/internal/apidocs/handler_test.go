@@ -50,7 +50,14 @@ func TestSpecMatchesRegisteredRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes := regexp.MustCompile(`(api|admin)\.(GET|POST|PUT|DELETE)\("([^"]+)"`).FindAllStringSubmatch(string(main), -1)
+	registrationRoutes, err := os.ReadFile("../registration/routes.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(main), "registration.RegisterRoutes(api, db)") {
+		t.Fatal("booking routes are not mounted")
+	}
+	routes := regexp.MustCompile(`(api|admin)\.(GET|POST|PUT|DELETE)\("([^"]+)"`).FindAllStringSubmatch(string(main)+"\n"+string(registrationRoutes), -1)
 	param := regexp.MustCompile(`:(\w+)`)
 	count := 0
 	for _, route := range routes {

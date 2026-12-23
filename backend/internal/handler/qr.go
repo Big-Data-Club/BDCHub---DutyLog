@@ -163,7 +163,7 @@ func HandleQRCheckin(db *sql.DB, rds *redis.Client, syncService *dutySync.OrgSyn
 		}
 
 		// 4. Perform check-in via shared logic
-		result, err := performCheckinDB(ctx, db, rds, syncService, roomID, studentID, studentName, "QR_CODE", scannerID, scannerName, time.Now().UTC())
+		result, err := performCheckinDB(ctx, db, rds, syncService, roomID, studentID, studentName, "QR_CODE", scannerID, scannerName, scannerAuthorization(c), time.Now().UTC())
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return

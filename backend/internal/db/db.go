@@ -188,6 +188,10 @@ func RunMigrations(db *sql.DB) error {
 		return fmt.Errorf("V003 migration: %w", err)
 	}
 
+	if _, err := db.Exec(`ALTER TABLE duty_presence_logs ADD COLUMN IF NOT EXISTS review_reason TEXT`); err != nil {
+		return fmt.Errorf("presence review migration: %w", err)
+	}
+
 	log.Println("[DB] Migrations applied successfully")
 	return nil
 }

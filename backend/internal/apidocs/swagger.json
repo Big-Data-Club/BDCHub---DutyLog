@@ -3,7 +3,7 @@
   "info": {
     "title": "DutyLog API",
     "version": "1.0.0",
-    "description": "API quản lý phòng CLB, check-in/out, ca trực và QR.\n\n**Bắt đầu:** đăng nhập BDC Hub (Auth service, gồm Google login), lấy access token rồi bấm Authorize và nhập `Bearer <access_token>`. DutyLog không tự cấp token.\n\nĐường dẫn production: `/dutylogapiv1`; local: `/api/v1`. Try it out gửi yêu cầu thật tới server hiện tại; kiểm tra dữ liệu trước khi Execute. Token không được lưu sau khi tải lại trang.\n\nTài liệu chỉ gồm route đã đăng ký trong cmd/server/main.go. Booking/availability hiện chưa được nối vào router. Các route legacy dùng OptionalAuth được ghi rõ, không đồng nghĩa đã được bảo vệ bằng JWT."
+    "description": "API quản lý phòng CLB, check-in/out, ca trực và QR.\n\n**Bắt đầu:** đăng nhập BDC Hub (Auth service, gồm Google login), lấy access token rồi bấm Authorize và nhập `Bearer <access_token>`. DutyLog không tự cấp token.\n\nĐường dẫn production: `/dutylogapiv1`; local: `/api/v1`. Try it out gửi yêu cầu thật tới server hiện tại; kiểm tra dữ liệu trước khi Execute. Token không được lưu sau khi tải lại trang.\n\nTài liệu gồm các route backend đã đăng ký, bao gồm xem ca trống và đăng ký ca. Các route legacy dùng OptionalAuth được ghi rõ, không đồng nghĩa đã được bảo vệ bằng JWT."
   },
   "basePath": "/dutylogapiv1",
   "consumes": [
@@ -253,6 +253,12 @@
             "schema": {
               "$ref": "#/definitions/Error"
             }
+          },
+          "409": {
+            "description": "Không tìm thấy lượt vào chưa kết thúc",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
           }
         }
       }
@@ -303,9 +309,8 @@
         ],
         "summary": "Bắt đầu ca trực",
         "operationId": "post_rooms_room_id_shift_start",
-        "description": "Legacy route uses OptionalAuth: a missing or invalid token does not block the request at router level. Supply a valid BDC Hub token for user context. Handler-specific checks still apply.",
+        "description": "Cần đăng ký còn hiệu lực của người gọi tại phòng này, trong khung giờ Việt Nam. Gửi lại yêu cầu trả về ca đang trực đã tạo cho cùng đăng ký.",
         "security": [
-          {},
           {
             "BearerAuth": []
           }
@@ -321,7 +326,7 @@
           {
             "name": "body",
             "in": "body",
-            "required": false,
+            "required": true,
             "schema": {
               "$ref": "#/definitions/StartShiftRequest"
             }
@@ -342,6 +347,24 @@
           },
           "400": {
             "description": "Invalid JSON or input",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "description": "Yêu cầu phiên đăng nhập",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "description": "Đăng ký không hợp lệ cho người dùng hoặc phòng",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "description": "Ngoài giờ hoặc ca đã kết thúc",
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -1171,6 +1194,345 @@
           }
         }
       }
+    },
+    "/orgs/{org_id}/rooms/{room_id}/availability": {
+      "get": {
+        "tags": [
+          "Duty shifts"
+        ],
+        "summary": "Xem ca trực còn chỗ",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "type": "integer"
+          },
+          {
+            "name": "room_id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "format": "date"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách ca của phòng theo ngày, có thể trống"
+          },
+          "401": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "400": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "500": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/duty-registrations": {
+      "post": {
+        "tags": [
+          "Duty shifts"
+        ],
+        "summary": "Đăng ký ca trực",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "required": [
+                "organization_id",
+                "room_id",
+                "slot_id",
+                "date"
+              ],
+              "properties": {
+                "organization_id": {
+                  "type": "integer"
+                },
+                "room_id": {
+                  "type": "string"
+                },
+                "slot_id": {
+                  "type": "integer"
+                },
+                "date": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Đăng ký đã tạo"
+          },
+          "200": {
+            "description": "Trả lại đăng ký của cùng Idempotency-Key"
+          },
+          "401": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "400": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "500": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/me/duty-registrations": {
+      "get": {
+        "tags": [
+          "Duty shifts"
+        ],
+        "summary": "Xem ca đã đăng ký",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Danh sách đăng ký của người dùng"
+          },
+          "401": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "500": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/duty-registrations/{id}": {
+      "delete": {
+        "tags": [
+          "Duty shifts"
+        ],
+        "summary": "Hủy đăng ký ca trực",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Đã hủy đăng ký"
+          },
+          "401": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "400": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "500": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/admin/shift-slots": {
+      "post": {
+        "tags": [
+          "Duty shifts"
+        ],
+        "summary": "Tạo khung giờ ca trực",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "required": [
+                "organization_id",
+                "room_id",
+                "weekday",
+                "label",
+                "starts_at",
+                "ends_at",
+                "capacity"
+              ],
+              "properties": {
+                "organization_id": {
+                  "type": "integer"
+                },
+                "room_id": {
+                  "type": "string"
+                },
+                "weekday": {
+                  "type": "integer"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "starts_at": {
+                  "type": "string"
+                },
+                "ends_at": {
+                  "type": "string"
+                },
+                "capacity": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Đã tạo khung giờ"
+          },
+          "401": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "400": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "500": {
+            "description": "Không thể hoàn tất yêu cầu",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
     }
   },
   "definitions": {
@@ -1308,6 +1670,13 @@
         },
         "scanner_name": {
           "type": "string"
+        },
+        "review_reason": {
+          "type": "string",
+          "enum": [
+            "ACCOUNT_NOT_FOUND",
+            "VERIFICATION_UNAVAILABLE"
+          ]
         }
       }
     },
@@ -1332,6 +1701,10 @@
           "format": "int64"
         },
         "current_room_occupancy": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "presence_id": {
           "type": "integer",
           "format": "int64"
         }
@@ -1425,18 +1798,14 @@
     },
     "StartShiftRequest": {
       "type": "object",
+      "required": [
+        "registration_id"
+      ],
       "properties": {
-        "duty_staff_id": {
-          "type": "string",
-          "example": "DEMO-STAFF"
-        },
-        "duty_staff_name": {
-          "type": "string",
-          "example": "Demo Staff"
-        },
-        "duty_staff_email": {
-          "type": "string",
-          "example": "staff@example.invalid"
+        "registration_id": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
         }
       }
     },
@@ -1502,6 +1871,13 @@
         "created_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "review_reason": {
+          "type": "string",
+          "enum": [
+            "ACCOUNT_NOT_FOUND",
+            "VERIFICATION_UNAVAILABLE"
+          ]
         }
       }
     },
@@ -1978,6 +2354,10 @@
         },
         "status": {
           "type": "string"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64"
         }
       }
     },

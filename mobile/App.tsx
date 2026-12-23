@@ -33,13 +33,13 @@ export default function App() {
   const [receipt, setReceipt] = useState<{ roomName: string; date: string; time: string; id: number } | null>(null);
   const [scanMode, setScanMode] = useState<'BARCODE' | 'QR_SCAN'>('BARCODE');
 
-  const chooseOrg = useCallback(async (target: Organization) => {
+  const chooseOrg = useCallback(async (target: Organization, roomId?: string) => {
     setBusy(true);
     try {
       const loaded = await fetchRooms(target.id);
       setOrg(target);
       setRooms(loaded);
-      setRoom(prev => loaded.find(r => r.id === prev?.id) || loaded[0] || null);
+      setRoom(prev => loaded.find(r => r.id === (roomId ?? prev?.id)) || loaded[0] || null);
       setTab('HOME');
       setRoute('APP');
     } catch (e: any) {
@@ -117,7 +117,13 @@ export default function App() {
       {tab === 'HOME' && <HomeScreen user={user} organization={org} rooms={rooms} selectedRoom={room}
         onSelectRoom={() => setRoute('PICKER')} onRegister={() => setRoute('REGISTER')} onScan={() => openScan()} onQR={openQR}
         onShifts={() => setTab('SHIFTS')} onActivity={() => setTab('ACTIVITY')} onProfile={() => setTab('PROFILE')}/>}
-      {tab === 'SHIFTS' && <ShiftsScreen user={user} rooms={rooms} onRegister={() => setRoute('REGISTER')} onSelectRoom={() => setRoute('PICKER')}/>}
+      {tab === 'SHIFTS' && <ShiftsScreen user={user} rooms={rooms} onRegister={() => setRoute('REGISTER')} onSelectRoom={() => setRoute('PICKER')}
+        onStarted={booking => {
+          const startedRoom = rooms.find(r => r.id === booking.room_id && org.id === booking.organization_id);
+          if (startedRoom) { setRoom(startedRoom); setTab('HOME'); return; }
+          const bookedOrg = orgs.find(item => item.id === booking.organization_id);
+          if (bookedOrg) void chooseOrg(bookedOrg, booking.room_id);
+        }}/>}
       {tab === 'ACTIVITY' && <ActivityScreen user={user} rooms={rooms}/>}
       {tab === 'PROFILE' && <ProfileScreen user={user} organization={org} onQR={openQR} onShifts={() => setTab('SHIFTS')}
         onOrg={() => setRoute('ORG_SELECT')} onLogout={logout} onLegacy={() => room ? setRoute('LEGACY_STATION') : setRoute('PICKER')}

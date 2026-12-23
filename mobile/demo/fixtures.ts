@@ -34,9 +34,12 @@ export async function fetchCurrentShift(roomId: string) { connected(); const shi
 export async function fetchOccupancy(roomId: string): Promise<Occupant[]> { connected(); return events.filter(e => e.room_id === roomId && !e.check_out_at).map(e => ({ ...e, is_on_duty: false })); }
 export async function fetchPresenceHistory(roomId: string, limit = 30) { connected(); return events.filter(e => e.room_id === roomId).slice(0, limit).map(e => ({ ...e })); }
 export async function fetchDutyHistory(roomId: string) { connected(); return shifts.filter(s => s.room_id === roomId).map(s => ({ ...s })); }
-export async function startDutyShift(roomId: string) {
+export async function startDutyShift(roomId: string, registrationId: number) {
   connected();
-  if (shifts.some(s => s.room_id === roomId && s.status === 'ACTIVE')) throw new Error('Phòng đã có ca đang hoạt động.');
+  const booking = bookings.find(b => b.id === registrationId && b.room_id === roomId && b.status === 'BOOKED' && !b.has_started);
+  if (!booking) throw new Error('Bạn cần đăng ký ca còn hiệu lực tại phòng này.');
+  if (shifts.some(s => s.status === 'ACTIVE')) throw new Error('Hãy kết thúc ca đang trực trước.');
+  booking.has_started = true;
   const shift: DutyShiftRecord = { id: nextId++, organization_id: 1, room_id: roomId, duty_staff_id: String(demoUser.id), duty_staff_name: demoUser.name, duty_staff_email: demoUser.email, start_time: stamp(), end_time: null, status: 'ACTIVE', duration_seconds: 0 };
   shifts = [shift, ...shifts];
   return shift;
@@ -83,7 +86,7 @@ export async function bookShift(input: { room_id: string; date: string; slot_id:
   connected();
   if (input.slot_id !== 1) throw new Error('Ca này đã đầy. Vui lòng chọn ca khác.');
   if (bookings.some(b => b.room_id === input.room_id && b.duty_date === input.date)) throw new Error('Bạn đã đăng ký ca này trong demo.');
-  const booking: DutyRegistration = { id: nextId++, user_id: demoUser.id, organization_id: 1, slot_id: input.slot_id, created_at: stamp(), status: 'BOOKED', room_id: input.room_id, room_name: demoRooms.find(r => r.id === input.room_id)?.name || '', duty_date: input.date, label: 'Ca sáng', starts_at: '08:00', ends_at: '11:30' };
+  const booking: DutyRegistration = { id: nextId++, user_id: demoUser.id, organization_id: 1, slot_id: input.slot_id, created_at: stamp(), status: 'BOOKED', has_started: false, room_id: input.room_id, room_name: demoRooms.find(r => r.id === input.room_id)?.name || '', duty_date: input.date, label: 'Ca sáng', starts_at: '08:00', ends_at: '11:30' };
   bookings = [...bookings, booking];
   return { ...booking, replayed: false };
 }

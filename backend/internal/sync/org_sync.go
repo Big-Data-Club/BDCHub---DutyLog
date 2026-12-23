@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -171,7 +172,7 @@ type AuthUserLookupPage struct {
 
 // VerifyUser checks whether an individual exists on the system, and whether they belong to the specified organization.
 // Strict verification with zero hardcoding: checks local replicated org tables, all system org tables, and Auth Service.
-func (s *OrgSyncService) VerifyUser(ctx context.Context, orgID int64, identifier string) (UserVerificationResult, error) {
+func (s *OrgSyncService) VerifyUser(ctx context.Context, orgID int64, identifier, authorization string) (UserVerificationResult, error) {
 	cleanID := strings.TrimSpace(identifier)
 	if cleanID == "" {
 		return UserVerificationResult{}, nil
@@ -236,68 +237,64 @@ func (s *OrgSyncService) VerifyUser(ctx context.Context, orgID int64, identifier
 	}
 
 	// 4. Query Auth Service /api/users?query=cleanID to check system existence
-	authURLs := []string{s.authBaseURL}
-	if !strings.Contains(s.authBaseURL, "localhost") {
-		authURLs = append(authURLs, "http://localhost:8080")
-	}
-
 	var orgName, orgSlug string
 	_ = s.db.QueryRowContext(ctx, `SELECT name, slug FROM organizations WHERE id = $1`, orgID).Scan(&orgName, &orgSlug)
 
-	for _, baseURL := range authURLs {
-		reqURL := fmt.Sprintf("%s/api/users?query=%s", baseURL, cleanID)
-		req, rErr := http.NewRequestWithContext(syncCtx, http.MethodGet, reqURL, nil)
-		if rErr != nil {
-			continue
-		}
-		resp, dErr := s.httpClient.Do(req)
-		if dErr != nil || resp.StatusCode != http.StatusOK {
-			if resp != nil {
-				resp.Body.Close()
-			}
-			continue
-		}
+	reqURL := fmt.Sprintf("%s/api/users?query=%s", s.authBaseURL, url.QueryEscape(cleanID))
+	req, err := http.NewRequestWithContext(syncCtx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		return UserVerificationResult{}, err
+	}
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return UserVerificationResult{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return UserVerificationResult{}, fmt.Errorf("user lookup returned HTTP %d", resp.StatusCode)
+	}
+	var page AuthUserLookupPage
+	if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
+		return UserVerificationResult{}, err
+	}
+	if page.Items == nil {
+		return UserVerificationResult{}, fmt.Errorf("user lookup response is missing items")
+	}
 
-		var page AuthUserLookupPage
-		decErr := json.NewDecoder(resp.Body).Decode(&page)
-		resp.Body.Close()
-		if decErr != nil {
-			continue
-		}
-
-		for _, item := range page.Items {
-			if strings.EqualFold(strings.TrimSpace(item.Code), cleanID) ||
-				strings.EqualFold(strings.TrimSpace(item.Email), cleanID) ||
-				fmt.Sprintf("%d", item.ID) == cleanID {
-				isMember := false
-				for _, o := range item.Organizations {
-					if (orgName != "" && strings.EqualFold(o, orgName)) ||
-						(orgSlug != "" && strings.EqualFold(o, orgSlug)) {
-						isMember = true
-						break
-					}
+	for _, item := range page.Items {
+		if strings.EqualFold(strings.TrimSpace(item.Code), cleanID) ||
+			strings.EqualFold(strings.TrimSpace(item.Email), cleanID) ||
+			fmt.Sprintf("%d", item.ID) == cleanID {
+			isMember := false
+			for _, o := range item.Organizations {
+				if (orgName != "" && strings.EqualFold(o, orgName)) ||
+					(orgSlug != "" && strings.EqualFold(o, orgSlug)) {
+					isMember = true
+					break
 				}
-				if isMember {
-					_, _ = s.db.ExecContext(ctx, `
+			}
+			if isMember {
+				_, _ = s.db.ExecContext(ctx, `
 						INSERT INTO organization_members (organization_id, user_id, student_code, email, full_name, org_role, updated_at)
 						VALUES ($1, $2, $3, $4, $5, $6, NOW())
 						ON CONFLICT (organization_id, user_id) DO UPDATE
 						SET student_code = EXCLUDED.student_code, full_name = EXCLUDED.full_name, email = EXCLUDED.email;
 					`, orgID, item.ID, item.Code, item.Email, item.Name, item.Role)
-				}
-				return UserVerificationResult{
-					IsMember:     isMember,
-					IsSystemUser: true,
-					FullName:     item.Name,
-					Email:        item.Email,
-					UserID:       item.ID,
-					OrgRole:      item.Role,
-					OrgName:      orgName,
-				}, nil
 			}
+			return UserVerificationResult{
+				IsMember:     isMember,
+				IsSystemUser: true,
+				FullName:     item.Name,
+				Email:        item.Email,
+				UserID:       item.ID,
+				OrgRole:      item.Role,
+				OrgName:      orgName,
+			}, nil
 		}
 	}
-
 	// 5. Not found on system or organization
 	return UserVerificationResult{
 		IsMember:     false,
@@ -310,7 +307,7 @@ func (s *OrgSyncService) VerifyUser(ctx context.Context, orgID int64, identifier
 // VerifyMembership checks whether an individual belongs to the specified organization.
 // Retained for backward-compatibility; delegates to VerifyUser.
 func (s *OrgSyncService) VerifyMembership(ctx context.Context, orgID int64, identifier string) (bool, string, string, error) {
-	result, err := s.VerifyUser(ctx, orgID, identifier)
+	result, err := s.VerifyUser(ctx, orgID, identifier, "")
 	return result.IsMember, result.FullName, result.Email, err
 }
 

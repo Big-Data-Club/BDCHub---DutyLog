@@ -40,7 +40,8 @@ type CheckInResponse struct {
 	CurrentRoomOccupancy int       `json:"current_room_occupancy"`
 	IsValidMember        bool      `json:"is_valid_member"`
 	IsSystemUser         bool      `json:"is_system_user"`
-	AlertColor           string    `json:"alert_color"` // "GREEN" or "RED"
+	ReviewReason         string    `json:"review_reason,omitempty"`
+	AlertColor           string    `json:"alert_color"` // "GREEN", "RED", or "AMBER"
 	AlertMessage         string    `json:"alert_message"`
 	ScannerID            string    `json:"scanner_id,omitempty"`
 	ScannerName          string    `json:"scanner_name,omitempty"`
@@ -48,6 +49,7 @@ type CheckInResponse struct {
 
 type CheckOutResponse struct {
 	Success              bool      `json:"success"`
+	PresenceID           int64     `json:"presence_id"`
 	RoomID               string    `json:"room_id"`
 	StudentID            string    `json:"student_id"`
 	CheckOutAt           time.Time `json:"check_out_at"`
@@ -85,9 +87,7 @@ type DutyShiftRecord struct {
 }
 
 type StartShiftRequest struct {
-	DutyStaffID    string `json:"duty_staff_id"`
-	DutyStaffName  string `json:"duty_staff_name"`
-	DutyStaffEmail string `json:"duty_staff_email"`
+	RegistrationID int64 `json:"registration_id" binding:"required,gt=0"`
 }
 
 type EndShiftRequest struct {
@@ -109,33 +109,34 @@ type PresenceHistoryItem struct {
 	ScannerName     string     `json:"scanner_name"`
 	IsValidMember   bool       `json:"is_valid_member"`
 	IsSystemUser    bool       `json:"is_system_user"`
+	ReviewReason    string     `json:"review_reason,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
 }
 
 type InspectionOrgItem struct {
-	ID          int64   `json:"id"`
-	Slug        string  `json:"slug"`
-	Name        string  `json:"name"`
-	Description string  `json:"description"`
-	IsActive    bool    `json:"is_active"`
-	Rooms       []Room  `json:"rooms"`
+	ID          int64  `json:"id"`
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	IsActive    bool   `json:"is_active"`
+	Rooms       []Room `json:"rooms"`
 }
 
 type KafkaPresenceEvent struct {
-	EventID         string     `json:"event_id"`
-	EventVersion    string     `json:"event_version"`
-	EventType       string     `json:"event_type"` // CHECK_IN, CHECK_OUT
-	OrganizationID  uint       `json:"organization_id"`
-	RoomID          string     `json:"room_id"`
-	StudentID       string     `json:"student_id"`
-	StudentName     string     `json:"student_name"`
-	DutyAssigned    bool       `json:"duty_assigned"`
-	Timestamp       time.Time  `json:"timestamp"`
-	DurationSeconds *int64     `json:"duration_seconds,omitempty"`
-	ScannerID       string     `json:"scanner_id,omitempty"`
-	ScannerName     string     `json:"scanner_name,omitempty"`
-	IsValidMember   bool       `json:"is_valid_member"`
-	IsSystemUser    bool       `json:"is_system_user"`
+	EventID         string    `json:"event_id"`
+	EventVersion    string    `json:"event_version"`
+	EventType       string    `json:"event_type"` // CHECK_IN, CHECK_OUT
+	OrganizationID  uint      `json:"organization_id"`
+	RoomID          string    `json:"room_id"`
+	StudentID       string    `json:"student_id"`
+	StudentName     string    `json:"student_name"`
+	DutyAssigned    bool      `json:"duty_assigned"`
+	Timestamp       time.Time `json:"timestamp"`
+	DurationSeconds *int64    `json:"duration_seconds,omitempty"`
+	ScannerID       string    `json:"scanner_id,omitempty"`
+	ScannerName     string    `json:"scanner_name,omitempty"`
+	IsValidMember   bool      `json:"is_valid_member"`
+	IsSystemUser    bool      `json:"is_system_user"`
 }
 
 type StudentProfile struct {

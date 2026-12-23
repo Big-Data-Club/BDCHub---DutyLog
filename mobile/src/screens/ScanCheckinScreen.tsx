@@ -1,3 +1,4 @@
+import { presenceReviewDetail } from "../ui/presence";
 import React, { useState, useEffect, useRef } from "react";
 import {
   View,
@@ -21,8 +22,8 @@ import {
   fetchStudentProfile,
 } from "../api/client";
 import {
-  recordCheckInOptimistic,
-  recordCheckOutOptimistic,
+  recordCheckIn,
+  recordCheckOut,
 } from "../api/stationStore";
 import { UserDetailModal } from "../components/UserDetailModal";
 
@@ -44,7 +45,7 @@ export const ScanCheckinScreen: React.FC<Props> = ({
   const [manualInput, setManualInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [lastResult, setLastResult] = useState<{
-    type: "SUCCESS" | "WARNING" | "ERROR";
+    type: "SUCCESS" | "WARNING" | "ERROR" | "REVIEW";
     title: string;
     message: string;
     studentId?: string;
@@ -136,11 +137,14 @@ export const ScanCheckinScreen: React.FC<Props> = ({
         const result = await performQRCheckin(room.id, payload);
         const sName = result.student_name || (result.student_id ? `MSSV: ${result.student_id}` : "Sinh viên");
         const sId = result.student_id || "";
-        const title = result.is_valid_member ? "Điểm danh hợp lệ" : "Ngoài tổ chức";
-        const message = result.alert_message || `${sName} (${sId}) đã ghi nhận vào phòng`;
+        const review = presenceReviewDetail(result);
+        const title = review ? "Cần xem lại" : result.is_valid_member ? "Điểm danh hợp lệ" : "Ngoài tổ chức";
+        const message = review
+          ? `Đã ghi nhận lượt vào. ${review}.`
+          : result.alert_message || `${sName} (${sId}) đã ghi nhận vào phòng`;
 
         setLastResult({
-          type: result.is_valid_member ? "SUCCESS" : "WARNING",
+          type: review ? "REVIEW" : result.is_valid_member ? "SUCCESS" : "WARNING",
           title,
           message,
           studentId: sId,
@@ -148,7 +152,7 @@ export const ScanCheckinScreen: React.FC<Props> = ({
           isValidMember: result.is_valid_member,
           isSystemUser: result.is_system_user,
         });
-        recordCheckInOptimistic(room.id, result, "Trực ban");
+        recordCheckIn(room.id, result);
         setManualInput("");
         onSuccess();
       } else {
@@ -181,11 +185,14 @@ export const ScanCheckinScreen: React.FC<Props> = ({
         const result: CheckInResult = await performCheckIn(room.id, rawId);
         const sName = result.student_name || (result.student_id ? `MSSV: ${result.student_id}` : "Sinh viên");
         const sId = result.student_id || rawId;
-        const title = result.is_valid_member ? "Điểm danh hợp lệ" : "Ngoài tổ chức";
-        const message = result.alert_message || `${sName} (${sId}) đã ghi nhận vào phòng`;
+        const review = presenceReviewDetail(result);
+        const title = review ? "Cần xem lại" : result.is_valid_member ? "Điểm danh hợp lệ" : "Ngoài tổ chức";
+        const message = review
+          ? `Đã ghi nhận lượt vào. ${review}.`
+          : result.alert_message || `${sName} (${sId}) đã ghi nhận vào phòng`;
 
         setLastResult({
-          type: result.is_valid_member ? "SUCCESS" : "WARNING",
+          type: review ? "REVIEW" : result.is_valid_member ? "SUCCESS" : "WARNING",
           title,
           message,
           studentId: sId,
@@ -193,17 +200,17 @@ export const ScanCheckinScreen: React.FC<Props> = ({
           isValidMember: result.is_valid_member,
           isSystemUser: result.is_system_user,
         });
-        recordCheckInOptimistic(room.id, result, "Trực ban");
+        recordCheckIn(room.id, result);
       } else {
         const result: CheckOutResult = await performCheckOut(room.id, rawId);
         setLastResult({
           type: "SUCCESS",
           title: "Check-out thành công",
           message: `Sinh viên ${result.student_id || rawId} đã rời phòng (Thời gian: ${Math.round(
-            (result.duration_seconds || 1800) / 60
+            result.duration_seconds / 60
           )} phút)`,
         });
-        recordCheckOutOptimistic(room.id, result, "Trực ban");
+        recordCheckOut(room.id, result);
       }
       setManualInput("");
       onSuccess();
@@ -249,6 +256,7 @@ export const ScanCheckinScreen: React.FC<Props> = ({
               styles.feedbackBanner,
               lastResult.type === "SUCCESS" && styles.feedbackSuccess,
               lastResult.type === "WARNING" && styles.feedbackWarning,
+              lastResult.type === "REVIEW" && styles.feedbackReview,
               lastResult.type === "ERROR" && styles.feedbackError,
             ]}
           >
@@ -259,6 +267,7 @@ export const ScanCheckinScreen: React.FC<Props> = ({
                     styles.feedbackTitle,
                     lastResult.type === "SUCCESS" && styles.feedbackTextSuccess,
                     lastResult.type === "WARNING" && styles.feedbackTextWarning,
+                    lastResult.type === "REVIEW" && styles.feedbackReviewText,
                     lastResult.type === "ERROR" && styles.feedbackTextError,
                   ]}
                 >
@@ -277,6 +286,7 @@ export const ScanCheckinScreen: React.FC<Props> = ({
                   styles.feedbackDesc,
                   lastResult.type === "SUCCESS" && styles.feedbackDescSuccess,
                   lastResult.type === "WARNING" && styles.feedbackDescWarning,
+                  lastResult.type === "REVIEW" && styles.feedbackReviewText,
                   lastResult.type === "ERROR" && styles.feedbackDescError,
                 ]}
               >
@@ -284,7 +294,7 @@ export const ScanCheckinScreen: React.FC<Props> = ({
               </Text>
 
               {/* ── 2 Tags: System User & Organization Membership ────────── */}
-              {(lastResult.isSystemUser !== undefined || lastResult.isValidMember !== undefined) && (
+              {lastResult.type !== "REVIEW" && (lastResult.isSystemUser !== undefined || lastResult.isValidMember !== undefined) && (
                 <View style={styles.feedbackTagsRow}>
                   {/* Tag 1: Hệ thống */}
                   <View
@@ -594,6 +604,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#ECFDF5",
     borderColor: "#A7F3D0",
   },
+  feedbackReview: { backgroundColor: "#FFFBEB", borderColor: "#FCD34D" },
+  feedbackReviewText: { color: "#92400E" },
   feedbackWarning: {
     backgroundColor: "#FEF2F2",
     borderColor: "#FECACA",

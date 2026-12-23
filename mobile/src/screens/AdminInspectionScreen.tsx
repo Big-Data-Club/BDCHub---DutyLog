@@ -1,3 +1,4 @@
+import { presenceReviewDetail } from "../ui/presence";
 import React, { useState, useEffect } from "react";
 import {
   View,
@@ -195,7 +196,8 @@ export const AdminInspectionScreen: React.FC<Props> = ({ onBack }) => {
               keyExtractor={(item) => String(item.id)}
               contentContainerStyle={styles.listContent}
               renderItem={({ item }) => {
-                const isInvalid = !item.is_valid_member;
+                const review = presenceReviewDetail(item);
+                const isInvalid = !review && !item.is_valid_member;
                 return (
                   <View style={[styles.historyCard, isInvalid && styles.historyCardInvalid]}>
                     <View style={styles.historyCardHeader}>
@@ -207,7 +209,11 @@ export const AdminInspectionScreen: React.FC<Props> = ({ onBack }) => {
                       </View>
 
                       {/* Display RED badge if invalid */}
-                      {isInvalid ? (
+                      {review ? (
+                        <View style={styles.reviewBadge}>
+                          <Text style={styles.reviewBadgeText}>CẦN XEM LẠI</Text>
+                        </View>
+                      ) : isInvalid ? (
                         <View style={styles.invalidBadge}>
                           <Text style={styles.invalidBadgeText}>🚨 KHÔNG THUỘC TỔ CHỨC</Text>
                         </View>
@@ -231,6 +237,7 @@ export const AdminInspectionScreen: React.FC<Props> = ({ onBack }) => {
                       <Text style={[styles.detailText, styles.scannerIdentityText]}>
                         👤 Người quét (Scanner): <Text style={{ fontWeight: "700" }}>{item.scanner_name || "Trực phòng"}</Text> {item.scanner_id ? `(ID: ${item.scanner_id})` : ""}
                       </Text>
+                      {review && <Text style={styles.reviewBadgeText}>{review}</Text>}
                       <Text style={styles.detailSubText}>Phương thức: {item.scan_method}</Text>
                     </View>
                   </View>
@@ -501,6 +508,8 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: "800",
   },
+  reviewBadge: { backgroundColor: "#FEF3C7", paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
+  reviewBadgeText: { color: "#92400E", fontSize: 11, fontWeight: "700" },
   invalidBadge: {
     backgroundColor: "#DC2626",
     paddingHorizontal: 8,

@@ -49,6 +49,7 @@ type registration struct {
 	EndsAt         string    `json:"ends_at"`
 	Status         string    `json:"status"`
 	CreatedAt      time.Time `json:"created_at"`
+	HasStarted     bool      `json:"has_started"`
 }
 
 func parseDate(s string) (time.Time, error) {
@@ -259,7 +260,13 @@ func mine(c *gin.Context, db *sql.DB) {
 		fail(c, 401, "authenticated identity required")
 		return
 	}
-	rows, err := db.QueryContext(c.Request.Context(), `SELECT b.id,b.user_id,b.organization_id,b.room_id,r.name,b.slot_id,s.label,TO_CHAR(b.duty_date,'YYYY-MM-DD'),TO_CHAR(s.starts_at,'HH24:MI'),TO_CHAR(s.ends_at,'HH24:MI'),b.status,b.created_at FROM duty_registrations b JOIN rooms r ON r.id=b.room_id JOIN duty_slots s ON s.id=b.slot_id WHERE b.user_id=$1 ORDER BY b.duty_date DESC,s.starts_at DESC LIMIT 100`, userID(c))
+	rows, err := db.QueryContext(c.Request.Context(), `
+		SELECT b.id,b.user_id,b.organization_id,b.room_id,r.name,b.slot_id,s.label,
+		       TO_CHAR(b.duty_date,'YYYY-MM-DD'),TO_CHAR(s.starts_at,'HH24:MI'),TO_CHAR(s.ends_at,'HH24:MI'),
+		       b.status,b.created_at,EXISTS(SELECT 1 FROM duty_shift_records WHERE registration_id=b.id)
+		FROM duty_registrations b JOIN rooms r ON r.id=b.room_id JOIN duty_slots s ON s.id=b.slot_id
+		WHERE b.user_id=$1 ORDER BY b.duty_date DESC,s.starts_at DESC LIMIT 100
+	`, userID(c))
 	if err != nil {
 		fail(c, 500, "bookings unavailable")
 		return
@@ -268,7 +275,7 @@ func mine(c *gin.Context, db *sql.DB) {
 	list := make([]registration, 0)
 	for rows.Next() {
 		var r registration
-		if err = rows.Scan(&r.ID, &r.UserID, &r.OrganizationID, &r.RoomID, &r.RoomName, &r.SlotID, &r.Label, &r.DutyDate, &r.StartsAt, &r.EndsAt, &r.Status, &r.CreatedAt); err != nil {
+		if err = rows.Scan(&r.ID, &r.UserID, &r.OrganizationID, &r.RoomID, &r.RoomName, &r.SlotID, &r.Label, &r.DutyDate, &r.StartsAt, &r.EndsAt, &r.Status, &r.CreatedAt, &r.HasStarted); err != nil {
 			fail(c, 500, "bookings unavailable")
 			return
 		}

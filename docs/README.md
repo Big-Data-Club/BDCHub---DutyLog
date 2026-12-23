@@ -34,6 +34,7 @@ All paths below assume base `/api/v1`; Traefik may expose it under `/dutylogapiv
 | GET | `/me/duty-registrations` | JWT | `{registrations:[...]}` (last 100) |
 | DELETE | `/duty-registrations/:id` | JWT owner | `{id,status:"CANCELLED"}`; returns 409 inside 30 min before shift |
 | POST | `/admin/shift-slots` | Admin JWT | 201 `{id,status:"ACTIVE"}` |
+| POST | `/rooms/:room_id/shift/start` | JWT + active registration owned by caller | 200 with the active shift for `{registration_id}`. One shift per registration. |
 
 Example create admin shift template:
 
@@ -64,7 +65,7 @@ The date above is illustrative; choose a future slot matching the configured ISO
 - `pg_advisory_xact_lock(user_id)` serializes concurrent bookings by one authenticated user across different slots, preventing overlapping bookings.
 - Unique `(user_id, idempotency_key)` and active booking partial unique index provide replay safety. Idempotency keys are scoped to one user; reusing a key with another body is a 409.
 - `organization_members` protects cross-tenant booking, `rooms.organization_id` guards room–org mismatches. Admin slot creation requires a valid admin/manager JWT AND a manager role in that organization; SUPER_ADMIN may manage any organization. Test this permission boundary against Auth claim conventions.
-- No linkage to actual shift start/end, no attendance grading/no-show workflow, no transaction outbox, no consumer Kafka delivery, no offline sync. These remain open tasks.
+- Starting a shift requires a booking for the same user and room. The start window is inclusive at the scheduled start and exclusive at the scheduled end in Asia/Ho_Chi_Minh. Retrying a successful start returns the existing active shift.
 
 ## Expo Web with remote APIs
 

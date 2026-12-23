@@ -14,6 +14,7 @@ import (
 	"github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/handler"
 	"github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/middleware"
 	"github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/rds"
+	"github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/registration"
 	dutySync "github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/sync"
 )
 
@@ -36,7 +37,10 @@ func main() {
 
 	// ── Schema migrations (idempotent forward-only migrations) ────────────────
 	if err := appdb.RunMigrations(db); err != nil {
-		log.Printf("[MAIN] Warning: migration error: %v", err)
+		log.Fatalf("[MAIN] Migration error: %v", err)
+	}
+	if err := registration.Migrate(db); err != nil {
+		log.Fatalf("[MAIN] Registration migration error: %v", err)
 	}
 
 	// ── Organisation & Member sync: pull from Auth Service ────────────────────
@@ -69,6 +73,7 @@ func main() {
 	{
 		// Optional auth parses user claims if Authorization header present
 		api.Use(middleware.OptionalAuth())
+		registration.RegisterRoutes(api, db)
 
 		// ── User Organization Flow (Auto-navigate if 1 org, select manually if >1) ─
 		api.GET("/user/organizations", handler.HandleGetUserOrganizations(db))
@@ -81,7 +86,7 @@ func main() {
 		api.GET("/rooms/:room_id/occupancy", handler.HandleGetOccupancy(redisClient))
 
 		// ── Duty Shifts Flow (Start shift, End shift, Get current shift) ────────
-		api.POST("/rooms/:room_id/shift/start", handler.HandleStartShift(db))
+		api.POST("/rooms/:room_id/shift/start", middleware.RequireAuth(), handler.HandleStartShift(db))
 		api.POST("/rooms/:room_id/shift/end", handler.HandleEndShift(db))
 		api.GET("/rooms/:room_id/shift/current", handler.HandleGetCurrentShift(db))
 		api.GET("/rooms/:room_id/presence-history", handler.HandleAdminRoomPresenceHistory(db))

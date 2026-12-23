@@ -409,49 +409,19 @@ export async function fetchRooms(orgId: number = 1): Promise<Room[]> {
 
 // ── Duty Shifts Flow ────────────────────────────────────────────────────────
 
-export async function startDutyShift(
-  roomId: string,
-  staff?: { id?: string; name?: string; email?: string }
-): Promise<DutyShiftRecord> {
-  const duty_staff_id = staff?.id || (currentUser ? String(currentUser.id) : "1");
-  const duty_staff_name = resolveDisplayName(staff?.name || currentUser?.name, staff?.email || currentUser?.email);
-  const duty_staff_email = staff?.email || currentUser?.email || "";
-
-  let shiftRecord: DutyShiftRecord | null = null;
-  try {
-    const res = await authFetch(`${BASE_URL}/rooms/${roomId}/shift/start`, {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({
-        duty_staff_id,
-        duty_staff_name,
-        duty_staff_email,
-      }),
-    });
-    if (res.ok) {
-      shiftRecord = await res.json();
-    }
-  } catch (e) {
-    console.warn("Backend start shift failed, using local shift logging:", e);
+export async function startDutyShift(roomId: string, registrationId: number): Promise<DutyShiftRecord> {
+  const res = await authFetch(`${BASE_URL}/rooms/${encodeURIComponent(roomId)}/shift/start`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ registration_id: registrationId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success || !data.id) {
+    throw new Error(data.error || "Không thể bắt đầu ca trực.");
   }
-
-  const finalShift: DutyShiftRecord = shiftRecord || {
-    id: Date.now(),
-    organization_id: 1,
-    room_id: roomId,
-    duty_staff_id,
-    duty_staff_name,
-    duty_staff_email,
-    start_time: new Date().toISOString(),
-    end_time: null,
-    status: "ACTIVE",
-    duration_seconds: 0,
-  };
-
-  // Prepend to local in-memory shift records
-  localShiftRecords = [finalShift, ...localShiftRecords.filter((s) => s.id !== finalShift.id)];
-
-  return finalShift;
+  const shift: DutyShiftRecord = data;
+  localShiftRecords = [shift, ...localShiftRecords.filter((record) => record.id !== shift.id)];
+  return shift;
 }
 
 export async function endDutyShift(roomId: string): Promise<any> {
@@ -509,6 +479,44 @@ export async function fetchCurrentShift(
 
 // ── Check-in / Check-out ────────────────────────────────────────────────────
 
+async function submitPresence<T extends { success: boolean }>(
+  roomId: string,
+  action: "checkin" | "checkin-qr" | "checkout",
+  input: Record<string, string>,
+): Promise<T> {
+  const res = await authFetch(`${BASE_URL}/rooms/${encodeURIComponent(roomId)}/${action}`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ ...input, client_timestamp: new Date().toISOString() }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) throw new Error(data.error || "Máy chủ chưa xác nhận điểm danh.");
+  return data as T;
+}
+
+function rememberCheckIn(result: CheckInResult, method: string) {
+  if (localPresenceLogs.some(item => item.id === result.presence_id && item.room_id === result.room_id)) return;
+  const item: PresenceHistoryItem = {
+    id: result.presence_id,
+    organization_id: 1,
+    room_id: result.room_id,
+    student_id: result.student_id,
+    student_name: result.student_name,
+    check_in_at: result.check_in_at,
+    check_out_at: null,
+    duration_seconds: null,
+    scan_method: method,
+    is_on_duty: result.is_on_duty,
+    scanner_id: result.scanner_id ?? "",
+    scanner_name: result.scanner_name ?? "",
+    is_valid_member: result.is_valid_member,
+    is_system_user: result.is_system_user,
+    review_reason: result.review_reason,
+    created_at: result.check_in_at,
+  };
+  localPresenceLogs = [item, ...localPresenceLogs];
+}
+
 export async function performCheckIn(
   roomId: string,
   studentId: string
@@ -517,114 +525,11 @@ export async function performCheckIn(
   const scanner_id = currentUser ? String(currentUser.id) : "";
   const scanner_name = resolveDisplayName(currentUser?.name, currentUser?.email);
 
-  let result: CheckInResult | null = null;
-  try {
-    const res = await authFetch(`${BASE_URL}/rooms/${roomId}/checkin`, {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({
-        student_id: cleanId,
-        method: "BARCODE_SCAN",
-        client_timestamp: new Date().toISOString(),
-        scanner_id,
-        scanner_name,
-      }),
-    });
+  const result = await submitPresence<CheckInResult>(roomId, "checkin", {
+    student_id: cleanId, method: "BARCODE_SCAN", scanner_id, scanner_name,
+  });
 
-    if (res.ok) {
-      result = await res.json();
-    }
-  } catch (err) {
-    console.warn("Check-in network request failed, checking offline fallback:", err);
-  }
-
-  // If backend was unreachable, attempt real fallback verification via Auth Service
-  if (!result) {
-    let isSysUser = false;
-    let isValidMember = false;
-    let resolvedName = `Sinh viên ${cleanId}`;
-
-    try {
-      const authRes = await authFetch(`${AUTH_URL}/api/users?query=${encodeURIComponent(cleanId)}`, {
-        headers: getAuthHeaders(),
-      });
-      if (authRes.ok) {
-        const data = await authRes.json();
-        const items: any[] = data.items || [];
-        const match = items.find(
-          (u) =>
-            (u.code && String(u.code).toLowerCase() === cleanId.toLowerCase()) ||
-            (u.email && u.email.toLowerCase() === cleanId.toLowerCase()) ||
-            String(u.id) === cleanId
-        );
-        if (match) {
-          isSysUser = true;
-          resolvedName = match.name || match.fullName || resolvedName;
-          const orgs = match.organizations || (match.organization ? [match.organization] : []);
-          isValidMember = orgs.some((o: string) => o.toLowerCase().includes("big data") || o.toLowerCase().includes("bdc"));
-        }
-      }
-    } catch {}
-
-    const alertColor = isValidMember ? "GREEN" : "RED";
-    const alertMsg = isValidMember
-      ? `Xác nhận hợp lệ: ${resolvedName} thuộc tổ chức`
-      : isSysUser
-      ? `Người dùng ${resolvedName} đã có tài khoản trên hệ thống nhưng KHÔNG thuộc tổ chức này`
-      : `Mã số ${cleanId} chưa có tài khoản trên hệ thống và ngoài tổ chức`;
-
-    result = {
-      success: true,
-      presence_id: Date.now(),
-      room_id: roomId,
-      student_id: cleanId,
-      student_name: resolvedName,
-      check_in_at: new Date().toISOString(),
-      is_on_duty: false,
-      current_room_occupancy: 1,
-      is_valid_member: isValidMember,
-      is_system_user: isSysUser,
-      alert_color: alertColor,
-      alert_message: alertMsg,
-      scanner_id,
-      scanner_name,
-    };
-  }
-
-  // Deduplication for local presence logs:
-  // If an active check-in exists for this student in this room within the last 30 seconds, update instead of duplicating
-  const nowMs = new Date(result.check_in_at).getTime();
-  const existingIndex = localPresenceLogs.findIndex(
-    (p) =>
-      p.room_id === roomId &&
-      p.student_id === result!.student_id &&
-      (!p.check_out_at || Math.abs(nowMs - new Date(p.check_in_at).getTime()) < 30000)
-  );
-
-  const newLog: PresenceHistoryItem = {
-    id: result.presence_id,
-    organization_id: 1,
-    room_id: roomId,
-    student_id: result.student_id,
-    student_name: result.student_name,
-    check_in_at: result.check_in_at,
-    check_out_at: null,
-    duration_seconds: null,
-    scan_method: "BARCODE",
-    is_on_duty: result.is_on_duty,
-    scanner_id,
-    scanner_name,
-    is_valid_member: result.is_valid_member,
-    is_system_user: result.is_system_user,
-    created_at: result.check_in_at,
-  };
-
-  if (existingIndex >= 0) {
-    localPresenceLogs[existingIndex] = newLog;
-  } else {
-    localPresenceLogs = [newLog, ...localPresenceLogs];
-  }
-
+  rememberCheckIn(result, "BARCODE");
   return result;
 }
 
@@ -632,42 +537,18 @@ export async function performCheckOut(
   roomId: string,
   studentId: string
 ): Promise<CheckOutResult> {
-  let result: CheckOutResult | null = null;
-  try {
-    const res = await authFetch(`${BASE_URL}/rooms/${roomId}/checkout`, {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({
-        student_id: studentId,
-        method: "BARCODE_SCAN",
-        client_timestamp: new Date().toISOString(),
-      }),
-    });
-
-    if (res.ok) {
-      result = await res.json();
-    }
-  } catch (err) {
-    console.warn("Check-out network call failed, applying local update:", err);
-  }
-
-  if (!result) {
-    result = {
-      success: true,
-      room_id: roomId,
-      student_id: studentId,
-      check_out_at: new Date().toISOString(),
-      duration_seconds: 1800,
-      current_room_occupancy: 0,
-    };
-  }
+  const result = await submitPresence<CheckOutResult>(roomId, "checkout", {
+    student_id: studentId.trim(), method: "BARCODE_SCAN",
+  });
 
   // Update in local presence log
-  localPresenceLogs = localPresenceLogs.map((item) =>
-    item.room_id === roomId && item.student_id === studentId && !item.check_out_at
-      ? { ...item, check_out_at: result!.check_out_at, duration_seconds: result!.duration_seconds }
-      : item
-  );
+  const openLog = localPresenceLogs.find(item => item.room_id === roomId && (
+    result.presence_id ? item.id === result.presence_id : item.student_id === result.student_id && !item.check_out_at
+  ));
+  if (openLog) {
+    openLog.check_out_at = result.check_out_at;
+    openLog.duration_seconds = result.duration_seconds;
+  }
 
   return result;
 }
@@ -726,86 +607,11 @@ export async function performQRCheckin(
   const scanner_id = currentUser ? String(currentUser.id) : "";
   const scanner_name = resolveDisplayName(currentUser?.name, currentUser?.email);
 
-  let result: CheckInResult | null = null;
-  try {
-    const res = await authFetch(`${BASE_URL}/rooms/${roomId}/checkin-qr`, {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({
-        payload,
-        client_timestamp: new Date().toISOString(),
-        scanner_id,
-        scanner_name,
-      }),
-    });
-    if (res.ok) {
-      result = await res.json();
-    }
-  } catch (e) {}
+  const result = await submitPresence<CheckInResult>(roomId, "checkin-qr", {
+    payload, scanner_id, scanner_name,
+  });
 
-  if (!result) {
-    // Parse student ID/name from payload if present (format: base64url(student_id:student_name:ts).sig or bdc_qr_id_ts)
-    let parsedStudentId = "QR_USER";
-    let parsedStudentName = "Sinh viên";
-    try {
-      const rawPayload = payload.split(".")[0];
-      if (rawPayload.startsWith("bdc_qr_")) {
-        const parts = rawPayload.split("_");
-        if (parts.length >= 3) parsedStudentId = parts[2];
-      }
-    } catch {}
-
-    result = {
-      success: true,
-      presence_id: Date.now(),
-      room_id: roomId,
-      student_id: parsedStudentId,
-      student_name: parsedStudentName,
-      check_in_at: new Date().toISOString(),
-      is_on_duty: false,
-      current_room_occupancy: 1,
-      is_valid_member: false,
-      is_system_user: false,
-      alert_color: "RED",
-      alert_message: `Quét mã QR ${parsedStudentId} (Chế độ offline)`,
-      scanner_id,
-      scanner_name,
-    };
-  }
-
-  // Deduplication for local presence logs
-  const nowMs = new Date(result.check_in_at).getTime();
-  const existingIndex = localPresenceLogs.findIndex(
-    (p) =>
-      p.room_id === roomId &&
-      p.student_id === result!.student_id &&
-      (!p.check_out_at || Math.abs(nowMs - new Date(p.check_in_at).getTime()) < 30000)
-  );
-
-  const newLog: PresenceHistoryItem = {
-    id: result.presence_id,
-    organization_id: 1,
-    room_id: roomId,
-    student_id: result.student_id,
-    student_name: result.student_name,
-    check_in_at: result.check_in_at,
-    check_out_at: null,
-    duration_seconds: null,
-    scan_method: "QR_TOKEN",
-    is_on_duty: result.is_on_duty,
-    scanner_id,
-    scanner_name,
-    is_valid_member: result.is_valid_member,
-    is_system_user: result.is_system_user,
-    created_at: result.check_in_at,
-  };
-
-  if (existingIndex >= 0) {
-    localPresenceLogs[existingIndex] = newLog;
-  } else {
-    localPresenceLogs = [newLog, ...localPresenceLogs];
-  }
-
+  rememberCheckIn(result, "QR_TOKEN");
   return result;
 }
 
@@ -842,27 +648,7 @@ export async function fetchPresenceHistory(
     }
     if (res.ok) {
       const data = await res.json();
-      const serverLogs: PresenceHistoryItem[] = data.history || [];
-      const serverIds = new Set(serverLogs.map((item) => item.id));
-      const merged = [
-        ...localPresenceLogs.filter((p) => !serverIds.has(p.id) && p.room_id === roomId),
-        ...serverLogs,
-      ];
-
-      // Anti-duplicate synthesis: deduplicate consecutive identical student check-ins within 10s
-      const deduped: PresenceHistoryItem[] = [];
-      for (const item of merged) {
-        const itemTime = new Date(item.check_in_at).getTime();
-        const isDuplicate = deduped.some(
-          (prev) =>
-            prev.student_id === item.student_id &&
-            Math.abs(itemTime - new Date(prev.check_in_at).getTime()) < 10000
-        );
-        if (!isDuplicate) {
-          deduped.push(item);
-        }
-      }
-      return deduped;
+      return data.history || [];
     }
   } catch (e) {
     console.warn("Fetch presence history error, using local logs:", e);
