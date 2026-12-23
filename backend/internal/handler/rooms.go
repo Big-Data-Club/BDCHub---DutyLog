@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -18,15 +19,40 @@ import (
 func HandleGetOrgRooms(db *sql.DB, rds *redis.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		orgID := c.Param("org_id")
+		id, err := strconv.ParseInt(orgID, 10, 64)
+		if err != nil || id <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+			return
+		}
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 		defer cancel()
+
+		var allowed bool
+		err = db.QueryRowContext(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM organizations o
+				WHERE o.id = $1 AND o.is_active
+				  AND ($3 OR EXISTS (
+					SELECT 1 FROM organization_members m
+					WHERE m.organization_id = o.id AND m.user_id = $2
+				  ))
+			)
+		`, id, c.GetInt64("user_id"), c.GetBool("is_super_admin")).Scan(&allowed)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "rooms unavailable"})
+			return
+		}
+		if !allowed {
+			c.JSON(http.StatusForbidden, gin.H{"error": "room membership required"})
+			return
+		}
 
 		rows, err := db.QueryContext(ctx, `
 			SELECT id, organization_id, campus, building, room_number, name, capacity, is_active
 			FROM rooms
 			WHERE organization_id = $1 AND is_active = true
 			ORDER BY campus, room_number
-		`, orgID)
+		`, id)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -154,52 +180,3 @@ func HandleAdminDeleteRoom(db *sql.DB) gin.HandlerFunc {
 		c.JSON(http.StatusOK, gin.H{"id": roomID, "message": "room deactivated"})
 	}
 }
-
-// HandleGetOrganizations returns all active organizations and their active room counts.
-// GET /api/v1/organizations
-func HandleGetOrganizations(db *sql.DB) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
-		defer cancel()
-
-		rows, err := db.QueryContext(ctx, `
-			SELECT o.id, o.slug, o.name, COALESCE(o.description, ''), o.is_active, COUNT(r.id) AS room_count
-			FROM organizations o
-			LEFT JOIN rooms r ON r.organization_id = o.id AND r.is_active = true
-			WHERE o.is_active = true
-			GROUP BY o.id, o.slug, o.name, o.description, o.is_active
-			ORDER BY o.id ASC
-		`)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-		defer rows.Close()
-
-		type OrgItem struct {
-			ID          int64  `json:"id"`
-			Slug        string `json:"slug"`
-			Name        string `json:"name"`
-			Description string `json:"description"`
-			IsActive    bool   `json:"is_active"`
-			RoomCount   int    `json:"room_count"`
-		}
-
-		var orgs []OrgItem
-		for rows.Next() {
-			var o OrgItem
-			if err := rows.Scan(&o.ID, &o.Slug, &o.Name, &o.Description, &o.IsActive, &o.RoomCount); err != nil {
-				continue
-			}
-			orgs = append(orgs, o)
-		}
-		if orgs == nil {
-			orgs = []OrgItem{}
-		}
-
-		c.JSON(http.StatusOK, gin.H{
-			"organizations": orgs,
-		})
-	}
-}
-

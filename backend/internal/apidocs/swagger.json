@@ -57,9 +57,8 @@
         ],
         "summary": "Danh sách CLB của người dùng",
         "operationId": "get_user_organizations",
-        "description": "Legacy route uses OptionalAuth: a missing or invalid token does not block the request at router level. Supply a valid BDC Hub token for user context. Handler-specific checks still apply.",
+        "description": "Requires JWT. Returns active organizations the user belongs to. Super Admins see all active organizations. Users without memberships receive an empty list.",
         "security": [
-          {},
           {
             "BearerAuth": []
           }
@@ -70,6 +69,12 @@
             "description": "Success",
             "schema": {
               "$ref": "#/definitions/UserOrgsResponse"
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authenticated identity",
+            "schema": {
+              "$ref": "#/definitions/Error"
             }
           },
           "500": {
@@ -88,9 +93,8 @@
         ],
         "summary": "Danh sách tổ chức",
         "operationId": "get_organizations",
-        "description": "Legacy route uses OptionalAuth: a missing or invalid token does not block the request at router level. Supply a valid BDC Hub token for user context. Handler-specific checks still apply.",
+        "description": "Requires JWT. Returns the catalog for the user’s memberships. Super Admins see all active organizations.",
         "security": [
-          {},
           {
             "BearerAuth": []
           }
@@ -101,6 +105,12 @@
             "description": "Success",
             "schema": {
               "$ref": "#/definitions/Organizations"
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authenticated identity",
+            "schema": {
+              "$ref": "#/definitions/Error"
             }
           },
           "500": {
@@ -119,9 +129,8 @@
         ],
         "summary": "Danh sách phòng và số người hiện tại",
         "operationId": "get_orgs_org_id_rooms",
-        "description": "Legacy route uses OptionalAuth: a missing or invalid token does not block the request at router level. Supply a valid BDC Hub token for user context. Handler-specific checks still apply.",
+        "description": "Requires JWT and membership in the active organization, or the Super Admin role.",
         "security": [
-          {},
           {
             "BearerAuth": []
           }
@@ -140,6 +149,24 @@
             "description": "Success",
             "schema": {
               "$ref": "#/definitions/RoomList"
+            }
+          },
+          "400": {
+            "description": "Invalid organization ID",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authenticated identity",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "description": "Organization membership or required role missing",
+            "schema": {
+              "$ref": "#/definitions/Error"
             }
           },
           "500": {
@@ -731,9 +758,8 @@
         ],
         "summary": "Đồng bộ tổ chức từ Auth",
         "operationId": "post_sync_organizations",
-        "description": "Legacy route uses OptionalAuth: a missing or invalid token does not block the request at router level. Supply a valid BDC Hub token for user context. Handler-specific checks still apply.",
+        "description": "Requires a Super Admin JWT. Triggers a manual sync from Auth.",
         "security": [
-          {},
           {
             "BearerAuth": []
           }
@@ -744,6 +770,18 @@
             "description": "Success",
             "schema": {
               "$ref": "#/definitions/SyncResult"
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authenticated identity",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "description": "Organization membership or required role missing",
+            "schema": {
+              "$ref": "#/definitions/Error"
             }
           },
           "500": {
@@ -762,7 +800,7 @@
         ],
         "summary": "Tổng quan tổ chức và phòng",
         "operationId": "get_admin_inspection_hierarchy",
-        "description": "Requires JWT with ADMIN, SUPER_ADMIN or MANAGER role.",
+        "description": "Requires a Super Admin JWT.",
         "security": [
           {
             "BearerAuth": []
@@ -776,12 +814,6 @@
               "$ref": "#/definitions/Hierarchy"
             }
           },
-          "500": {
-            "description": "Database, Redis or upstream failure",
-            "schema": {
-              "$ref": "#/definitions/Error"
-            }
-          },
           "401": {
             "description": "Missing or invalid JWT",
             "schema": {
@@ -790,6 +822,12 @@
           },
           "403": {
             "description": "Admin role required",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "500": {
+            "description": "Database, Redis or upstream failure",
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -930,7 +968,7 @@
         ],
         "summary": "Danh sách tổ chức (admin)",
         "operationId": "get_admin_organizations",
-        "description": "Requires JWT with ADMIN, SUPER_ADMIN or MANAGER role.",
+        "description": "Requires an ADMIN, MANAGER or SUPER_ADMIN JWT. Only Super Admins see all active organizations.",
         "security": [
           {
             "BearerAuth": []
@@ -944,12 +982,6 @@
               "$ref": "#/definitions/Organizations"
             }
           },
-          "500": {
-            "description": "Database, Redis or upstream failure",
-            "schema": {
-              "$ref": "#/definitions/Error"
-            }
-          },
           "401": {
             "description": "Missing or invalid JWT",
             "schema": {
@@ -958,6 +990,12 @@
           },
           "403": {
             "description": "Admin role required",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "500": {
+            "description": "Database, Redis or upstream failure",
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -972,7 +1010,7 @@
         ],
         "summary": "Danh sách phòng (admin)",
         "operationId": "get_admin_orgs_org_id_rooms",
-        "description": "Requires JWT with ADMIN, SUPER_ADMIN or MANAGER role.",
+        "description": "Requires an ADMIN, MANAGER or SUPER_ADMIN JWT, with organization membership for ADMIN and MANAGER.",
         "security": [
           {
             "BearerAuth": []
@@ -994,8 +1032,8 @@
               "$ref": "#/definitions/RoomList"
             }
           },
-          "500": {
-            "description": "Database, Redis or upstream failure",
+          "400": {
+            "description": "Invalid organization ID",
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -1008,6 +1046,12 @@
           },
           "403": {
             "description": "Admin role required",
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "500": {
+            "description": "Database, Redis or upstream failure",
             "schema": {
               "$ref": "#/definitions/Error"
             }

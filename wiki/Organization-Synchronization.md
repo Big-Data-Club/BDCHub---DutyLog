@@ -24,7 +24,7 @@ sequenceDiagram
  end
 ```
 
-The public `main.go` launches an initial asynchronous sync with a 20-second timeout and schedules a recurring five-minute refresh. The router exposes `POST /api/v1/sync/organizations` under `OptionalAuth`: verify handler enforcement and service-to-service authorization as a **P0 security concern**. Local tables include `organizations` and `organization_members`; preserve canonical IDs from Auth.
+The server launches an initial asynchronous sync with a 20-second timeout and schedules a recurring five-minute refresh. Manual synchronization through `POST /api/v1/sync/organizations` requires a Super Admin token. Local tables include `organizations` and `organization_members`; preserve canonical IDs from Auth.
 
 ## Consistency and data-loss risks
 

@@ -106,3 +106,20 @@ test('native session without metadata cannot invent a user identity', async () =
   assert.equal(await api.restoreSession(), null);
   assert.equal(api.getAuthToken(), '');
 });
+
+test('organization lookup preserves an empty membership list', async () => {
+  const orgs = { user_id: 42, count: 0, organizations: [] };
+  const api = client(async (url) => response(200, url.endsWith('/user/organizations') ? orgs : fixture));
+  await api.loginWithCredentials('member@example.test', 'fixture-password');
+  assert.deepEqual(await api.fetchUserOrganizations(), orgs);
+});
+
+test('organization and room lookup surface API denials without demo data', async () => {
+  const api = client(async (url) => {
+    if (url.endsWith('/login')) return response(200, fixture);
+    return response(403, {});
+  });
+  await api.loginWithCredentials('member@example.test', 'fixture-password');
+  await assert.rejects(api.fetchUserOrganizations(), /HTTP 403/);
+  await assert.rejects(api.fetchRooms(42), /HTTP 403/);
+});

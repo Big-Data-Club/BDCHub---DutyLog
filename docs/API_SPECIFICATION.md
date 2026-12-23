@@ -16,7 +16,7 @@ Authentication: Bearer JWT Token issued by BDC Hub Auth Service.
 #### 1. List Rooms for Organization
 * Method: `GET`
 * Path: `/orgs/{org_id}/rooms`
-* Description: Retrieves all rooms registered under a specific organization.
+* Description: Retrieves rooms in an active organization for its members and Super Admins.
 * Response: `200 OK`
 ```json
 {
@@ -170,6 +170,7 @@ Authentication: Bearer JWT Token issued by BDC Hub Auth Service.
 #### 6. Synchronize Organizations from Auth Service
 * Method: `POST`
 * Path: `/sync/organizations`
+* Headers: `Authorization: Bearer <SUPER_ADMIN_JWT>`
 * Description: Triggers immediate pull synchronization of active organizations from BDC Hub Auth Service.
 * Response: `200 OK`
 ```json
@@ -196,7 +197,7 @@ Authentication: Bearer JWT Token issued by BDC Hub Auth Service.
 * Method: `GET`
 * Path: `/user/organizations`
 * Headers: `Authorization: Bearer <JWT>`
-* Description: Returns organizations the authenticated user belongs to. Single-org users are automatically routed; multi-org users select manually; Super Admins receive all organizations.
+* Description: Returns active organizations the authenticated user belongs to, or an empty list when the user has no memberships. Single-org users are automatically routed. Multi-org users select manually. Super Admins receive all active organizations.
 * Response: `200 OK`
 ```json
 {
@@ -244,7 +245,7 @@ Authentication: Bearer JWT Token issued by BDC Hub Auth Service.
 #### 11. Hierarchy Inspection
 * Method: `GET`
 * Path: `/admin/inspection/hierarchy`
-* Headers: `Authorization: Bearer <ADMIN_JWT>`
+* Headers: `Authorization: Bearer <SUPER_ADMIN_JWT>`
 * Description: Returns full `Org -> Rooms` tree with room statistics.
 
 #### 12. Check-in/Check-out History

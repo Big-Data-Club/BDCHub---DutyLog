@@ -16,9 +16,9 @@
 | Method | Service path | Router middleware | Purpose |
 |---|---|---|---|
 | GET | `/healthz` | None | Liveness; does not prove DB readiness. |
-| GET | `/api/v1/user/organizations` | OptionalAuth | Organization discovery. |
-| GET | `/api/v1/organizations` | OptionalAuth | Organization list. |
-| GET | `/api/v1/orgs/:org_id/rooms` | OptionalAuth | Rooms in an organization. |
+| GET | `/api/v1/user/organizations` | RequireAuth | Active memberships and organization roles. Super Admins see all active organizations. |
+| GET | `/api/v1/organizations` | RequireAuth | Catalog scoped to active memberships or all active organizations for Super Admins. |
+| GET | `/api/v1/orgs/:org_id/rooms` | RequireAuth | Rooms in an active organization for its members and Super Admins. |
 | POST | `/api/v1/rooms/:room_id/checkin` | OptionalAuth | Check in. |
 | POST | `/api/v1/rooms/:room_id/checkout` | OptionalAuth | Check out. |
 | GET | `/api/v1/rooms/:room_id/occupancy` | OptionalAuth | Current occupancy. |
@@ -30,11 +30,12 @@
 | GET | `/api/v1/students/:student_id/profile` | OptionalAuth | Student profile. |
 | POST | `/api/v1/qr/generate` | OptionalAuth | Generate/rotate QR code. |
 | POST | `/api/v1/rooms/:room_id/checkin-qr` | OptionalAuth | QR-based check-in. |
-| POST | `/api/v1/sync/organizations` | OptionalAuth | Trigger organization synchronization. |
-| GET | `/api/v1/admin/inspection/hierarchy` | RequireAdminJWT | Inspect hierarchy. |
+| POST | `/api/v1/sync/organizations` | RequireAuth, RequireSuperAdmin | Trigger organization synchronization. |
+| GET | `/api/v1/admin/inspection/hierarchy` | RequireAdminJWT, RequireSuperAdmin | Inspect the full organization hierarchy. |
 | GET | `/api/v1/admin/rooms/:room_id/presence-history` | RequireAdminJWT | Admin presence history. |
 | GET | `/api/v1/admin/rooms/:room_id/duty-history` | RequireAdminJWT | Admin shift history. |
-| GET/POST | `/api/v1/admin/organizations`, `/api/v1/admin/orgs/:org_id/rooms` | RequireAdminJWT | List/create entities. |
+| GET | `/api/v1/admin/organizations`, `/api/v1/admin/orgs/:org_id/rooms` | RequireAdminJWT | List organizations and rooms within the same membership scope. |
+| POST | `/api/v1/admin/orgs/:org_id/rooms` | RequireAdminJWT | Create a room. |
 | PUT/DELETE | `/api/v1/admin/rooms/:room_id` | RequireAdminJWT | Update/delete a room. |
 
 **Security caveat:** `OptionalAuth` parses a token when present. It does **not** require authentication or demonstrate resource-scoped authorization. Inspect each handler before claiming the route is protected.

@@ -16,32 +16,30 @@ func normalizeRole(role string) string {
 	return r
 }
 
-func hasAdminRole(claims jwt.MapClaims) bool {
-	// 1. Check singular "role" claim
-	if r, ok := claims["role"].(string); ok {
-		norm := normalizeRole(r)
-		if norm == "ADMIN" || norm == "SUPER_ADMIN" || norm == "MANAGER" {
-			return true
+func hasRole(claims jwt.MapClaims, allowed ...string) bool {
+	matches := func(role string) bool {
+		role = normalizeRole(role)
+		for _, candidate := range allowed {
+			if role == candidate {
+				return true
+			}
 		}
+		return false
 	}
 
-	// 2. Check "roles" slice claim ([]interface{} from jwt.MapClaims)
+	if role, ok := claims["role"].(string); ok && matches(role) {
+		return true
+	}
 	if rolesRaw, ok := claims["roles"].([]interface{}); ok {
 		for _, item := range rolesRaw {
-			if str, ok := item.(string); ok {
-				norm := normalizeRole(str)
-				if norm == "ADMIN" || norm == "SUPER_ADMIN" || norm == "MANAGER" {
-					return true
-				}
+			if role, ok := item.(string); ok && matches(role) {
+				return true
 			}
 		}
 	}
-
-	// 3. Check "roles" slice claim if []string
 	if rolesStr, ok := claims["roles"].([]string); ok {
-		for _, str := range rolesStr {
-			norm := normalizeRole(str)
-			if norm == "ADMIN" || norm == "SUPER_ADMIN" || norm == "MANAGER" {
+		for _, role := range rolesStr {
+			if matches(role) {
 				return true
 			}
 		}
@@ -88,8 +86,7 @@ func extractUserClaims(c *gin.Context, claims jwt.MapClaims) {
 	}
 	c.Set("user_email", email)
 
-	isAdmin := hasAdminRole(claims)
-	c.Set("is_admin", isAdmin)
+	c.Set("is_super_admin", hasRole(claims, "SUPER_ADMIN"))
 }
 
 // RequireAuth validates BDC Hub JWT and sets user info in context.
@@ -112,6 +109,21 @@ func RequireAuth() gin.HandlerFunc {
 		}
 
 		extractUserClaims(c, claims)
+		if c.GetInt64("user_id") <= 0 {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authenticated identity required"})
+			return
+		}
+		c.Next()
+	}
+}
+
+// RequireSuperAdmin restricts system-wide actions after the JWT has been validated.
+func RequireSuperAdmin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !c.GetBool("is_super_admin") {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "super admin role required"})
+			return
+		}
 		c.Next()
 	}
 }
@@ -152,11 +164,15 @@ func RequireAdminJWT() gin.HandlerFunc {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid token"})
 			return
 		}
-		if !hasAdminRole(claims) {
+		if !hasRole(claims, "ADMIN", "SUPER_ADMIN", "MANAGER") {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "admin or super admin role required"})
 			return
 		}
 		extractUserClaims(c, claims)
+		if c.GetInt64("user_id") <= 0 {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authenticated identity required"})
+			return
+		}
 		c.Next()
 	}
 }

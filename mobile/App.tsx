@@ -25,6 +25,7 @@ export default function App() {
   const [tab, setTab] = useState<TabId>('HOME');
   const [user, setUser] = useState<User | null>(null);
   const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [orgLoadError, setOrgLoadError] = useState('');
   const [org, setOrg] = useState<Organization | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [room, setRoom] = useState<Room | null>(null);
@@ -48,16 +49,18 @@ export default function App() {
   }, []);
   const loadSession = useCallback(async (signedIn: User) => {
     setUser(signedIn);
+    setOrgLoadError('');
     setBusy(true);
     try {
       const response = await fetchUserOrganizations();
       const list = response.organizations || [];
       setOrgs(list);
-      if (list.length === 1) await chooseOrg(list[0]);
-      else setRoute('ORG_SELECT');
-    } catch (e: any) {
       setRoute('ORG_SELECT');
-      Alert.alert('Không tải được tổ chức', e?.message || 'Hãy thử lại sau.');
+      if (list.length === 1) await chooseOrg(list[0]);
+    } catch (error) {
+      setOrgs([]);
+      setRoute('ORG_SELECT');
+      setOrgLoadError(error instanceof Error ? error.message : 'Không tải được tổ chức.');
     } finally { setBusy(false); }
   }, [chooseOrg]);
   useEffect(() => {
@@ -79,6 +82,7 @@ export default function App() {
   const logout = async () => {
     await clearSession(); setCurrentUser(null);
     setUser(null); setOrg(null); setOrgs([]); setRooms([]); setRoom(null);
+    setOrgLoadError('');
     setTab('HOME'); setRoute('LOGIN');
   };
   const openScan = (mode: 'BARCODE' | 'QR_SCAN' = 'BARCODE') => {
@@ -112,6 +116,7 @@ export default function App() {
   return <View style={styles.root}><StatusBar style={route === 'SCAN' ? 'light' : 'dark'} />
     {route === 'LOGIN' && <LoginScreen onLoginSuccess={loadSession}/>}
     {route === 'ORG_SELECT' && user && <OrgSelectionScreen user={user} organizations={orgs}
+      loadError={orgLoadError} onRetry={() => { if (!busy) void loadSession(user); }}
       onSelectOrg={chooseOrg} onLogout={logout} onNavigateToInspection={() => setRoute('ADMIN_INSPECTION')}/>}
     {route === 'APP' && user && org && <Page scroll={false} footer={<Tabs active={tab} navigate={changeTab}/> }>
       {tab === 'HOME' && <HomeScreen user={user} organization={org} rooms={rooms} selectedRoom={room}

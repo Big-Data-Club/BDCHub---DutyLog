@@ -22,6 +22,8 @@ interface Props {
   onSelectOrg: (org: Organization) => void;
   onLogout: () => void;
   onNavigateToInspection?: () => void;
+  loadError?: string;
+  onRetry?: () => void;
 }
 
 type FilterType = "ALL" | "HAS_ROOMS" | "MANAGED" | "MEMBER";
@@ -32,6 +34,8 @@ export const OrgSelectionScreen: React.FC<Props> = ({
   onSelectOrg,
   onLogout,
   onNavigateToInspection,
+  loadError,
+  onRetry,
 }) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFilter, setSelectedFilter] = useState<FilterType>("ALL");
@@ -100,7 +104,7 @@ export const OrgSelectionScreen: React.FC<Props> = ({
     if (roleUpper === "ADMIN" || roleUpper === "MANAGER") {
       return (
         <View style={styles.roleBadgeAdmin}>
-          <Text style={styles.roleTextAdmin}>⚡ ADMIN</Text>
+          <Text style={styles.roleTextAdmin}>⚡ {roleUpper}</Text>
         </View>
       );
     }
@@ -373,10 +377,19 @@ export const OrgSelectionScreen: React.FC<Props> = ({
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyIcon}>🔍</Text>
-              <Text style={styles.emptyTitle}>Không tìm thấy tổ chức nào</Text>
-              <Text style={styles.emptySub}>
-                Vui lòng thử tìm kiếm với từ khóa khác hoặc xóa bộ lọc.
+              <Text style={styles.emptyTitle}>
+                {loadError ? 'Không tải được tổ chức' : organizations.length ? 'Không tìm thấy tổ chức nào' : 'Bạn chưa thuộc tổ chức nào'}
               </Text>
+              <Text style={styles.emptySub}>
+                {loadError || (organizations.length
+                  ? 'Vui lòng thử tìm kiếm với từ khóa khác hoặc xóa bộ lọc.'
+                  : 'Liên hệ quản trị viên để được thêm vào tổ chức.')}
+              </Text>
+              {!!loadError && onRetry && (
+                <TouchableOpacity accessibilityRole="button" onPress={onRetry}>
+                  <Text style={styles.navTitleMain}>Thử lại</Text>
+                </TouchableOpacity>
+              )}
             </View>
           }
         />

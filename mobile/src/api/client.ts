@@ -325,86 +325,22 @@ export function loginWithGoogle(idToken: string): Promise<User> {
 // ── Organizations Flow ──────────────────────────────────────────────────────
 
 export async function fetchUserOrganizations(): Promise<UserOrgsResponse> {
-  try {
-    const res = await authFetch(`${BASE_URL}/user/organizations`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
-  } catch (error) {
-    console.warn("Using fallback orgs data due to network error:", error);
-    return {
-      user_id: currentUser?.id || 1,
-      email: currentUser?.email || "user@bdc.edu.vn",
-      is_super_admin: currentUser?.is_super_admin || false,
-      count: 2,
-      organizations: [
-        {
-          id: 1,
-          slug: "bdc",
-          name: "Big Data Club (BDC)",
-          description: "Official club organization for Big Data and AI members",
-          org_role: "MEMBER",
-          room_count: 3,
-        },
-        {
-          id: 2,
-          slug: "gdsc",
-          name: "Google Developer Student Clubs",
-          description: "University chapter for community developers",
-          org_role: "MEMBER",
-          room_count: 1,
-        },
-      ],
-    };
-  }
+  const res = await authFetch(`${BASE_URL}/user/organizations`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error(`Không tải được tổ chức (HTTP ${res.status}).`);
+  return await res.json();
 }
 
 // ── Rooms Flow ──────────────────────────────────────────────────────────────
 
 export async function fetchRooms(orgId: number = 1): Promise<Room[]> {
-  try {
-    const res = await authFetch(`${BASE_URL}/orgs/${orgId}/rooms`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    return data.rooms || [];
-  } catch (error) {
-    console.warn("Using fallback room data due to network error:", error);
-    return [
-      {
-        id: "CS1-605-C6",
-        campus: "Campus 1",
-        building: "C6",
-        room_number: "605",
-        name: "Big Data Club Room 605 C6",
-        capacity: 30,
-        is_active: true,
-        current_occupancy: 0,
-      },
-      {
-        id: "CS1-303-B9",
-        campus: "Campus 1",
-        building: "B9",
-        room_number: "303",
-        name: "AI & Analytics Room 303 B9",
-        capacity: 25,
-        is_active: true,
-        current_occupancy: 0,
-      },
-      {
-        id: "CS2-710-H6",
-        campus: "Campus 2",
-        building: "H6",
-        room_number: "710",
-        name: "Branch Room 710 H6",
-        capacity: 20,
-        is_active: true,
-        current_occupancy: 0,
-      },
-    ];
-  }
+  const res = await authFetch(`${BASE_URL}/orgs/${orgId}/rooms`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error(`Không tải được phòng (HTTP ${res.status}).`);
+  const data = await res.json();
+  return data.rooms || [];
 }
 
 // ── Duty Shifts Flow ────────────────────────────────────────────────────────
