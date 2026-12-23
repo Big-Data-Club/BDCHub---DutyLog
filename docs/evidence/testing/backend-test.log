@@ -1,0 +1,21 @@
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/cmd/server	[no test files]
+=== RUN   TestDocumentationRoutes
+--- PASS: TestDocumentationRoutes (0.01s)
+=== RUN   TestSpecMatchesRegisteredRoutes
+--- PASS: TestSpecMatchesRegisteredRoutes (0.00s)
+PASS
+ok  	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/apidocs	0.043s
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/db	[no test files]
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/handler	[no test files]
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/middleware	[no test files]
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/model	[no test files]
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/rds	[no test files]
+=== RUN   TestParseDate
+--- PASS: TestParseDate (0.00s)
+=== RUN   TestISODay
+--- PASS: TestISODay (0.00s)
+=== RUN   TestSlotClock
+--- PASS: TestSlotClock (0.00s)
+PASS
+ok  	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/registration	0.013s
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/sync	[no test files]

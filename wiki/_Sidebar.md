@@ -1,5 +1,8 @@
 ## DutyLog Wiki
 
+**CO3043 — Assignment 3**
+- [Testing and Quality Assurance](Assignment-3-Testing)
+
 **CO3043 — Assignment 2**
 - [Assignment 2 Hub & Deliverables](Assignment-2)
 - [Product Refinement & MVP Alignment](A2-Product-Refinement-and-MVP)

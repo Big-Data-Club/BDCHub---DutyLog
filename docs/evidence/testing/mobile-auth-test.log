@@ -1,0 +1,24 @@
+
+> bdchub-dutylog-mobile@1.0.0 test:auth
+> node --test ../scripts/auth-client.test.cjs
+
+✔ Google exchanges the ID token for the Auth session and refreshes in web memory (5.696979ms)
+✔ Google rejects failed or incomplete Auth response (401) (1.558839ms)
+✔ Google rejects failed or incomplete Auth response (403) (1.234121ms)
+✔ Google rejects failed or incomplete Auth response (404) (1.230184ms)
+✔ Google rejects failed or incomplete Auth response (502) (0.971361ms)
+✔ Google rejects failed or incomplete Auth response (200) (0.955886ms)
+✔ network failure never creates a demo login for either login method (1.678067ms)
+✔ ordinary admin does not gain super-admin UI privileges (1.106982ms)
+✔ expired native refresh cannot restore a fabricated offline session (2.480863ms)
+✔ empty Google credential never calls the server (0.994828ms)
+✔ new session without refresh token cannot reuse the previous account refresh (1.037357ms)
+✔ native session without metadata cannot invent a user identity (0.828786ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 531.273251

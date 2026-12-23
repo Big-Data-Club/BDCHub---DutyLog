@@ -1,0 +1,157 @@
+Assignment 3 – Testing and Quality Assurance
+Tổng hợp 2026-12-23T15:49:01+07:00 | Source 12777bb1c8f7698a0e4fa07a7aba713d8b0418c8
+Go 1.27.0 | Node v24.18.0 | npm 11.16.0 | TypeScript 5.3.3
+Expo Web demo 1.0.0 | Chromium 141.0.7390.37 | PostgreSQL 18
+Web: Playwright, dữ liệu và camera giả lập. API: handler DutyLog + PostgreSQL tạm, định danh và Auth giả lập. Redis nằm ngoài phạm vi xác minh.
+APK BDCHub-DutyLog-v1.0.0-beta.apk | SHA-256 eab2d795a9805d5080f260f2880ad28dd9b33a3f6fb3e51d1f2ab9e5169d75b4 | unzip -tq exit 0.
+Android: Không có thiết bị hoặc trình giả lập Android khả dụng.
+
+TỔNG KẾT
+Automated        4/4 lệnh đạt
+Functional      12/17 đạt (Web demo/API), 5/17 Pending
+Regression      11/11 đạt (Web demo/API), 0/11 Partial
+Android APK     Chưa chạy trên thiết bị
+
+AUTOMATED TESTING
+$ go test ./... -v | PASS | 5 test đạt | backend-test.log
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/cmd/server	[no test files]
+=== RUN   TestDocumentationRoutes
+--- PASS: TestDocumentationRoutes (0.01s)
+=== RUN   TestSpecMatchesRegisteredRoutes
+--- PASS: TestSpecMatchesRegisteredRoutes (0.00s)
+PASS
+ok  	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/apidocs	0.043s
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/db	[no test files]
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/handler	[no test files]
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/middleware	[no test files]
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/model	[no test files]
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/rds	[no test files]
+=== RUN   TestParseDate
+--- PASS: TestParseDate (0.00s)
+=== RUN   TestISODay
+--- PASS: TestISODay (0.00s)
+=== RUN   TestSlotClock
+--- PASS: TestSlotClock (0.00s)
+PASS
+ok  	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/registration	0.013s
+?   	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/sync	[no test files]
+
+$ go vet ./... | PASS | Exit 0, không có output | backend-vet.log
+
+$ npm run test:auth | PASS | 12 test đạt | mobile-auth-test.log
+
+> bdchub-dutylog-mobile@1.0.0 test:auth
+> node --test ../scripts/auth-client.test.cjs
+
+✔ Google exchanges the ID token for the Auth session and refreshes in web memory (5.696979ms)
+✔ Google rejects failed or incomplete Auth response (401) (1.558839ms)
+✔ Google rejects failed or incomplete Auth response (403) (1.234121ms)
+✔ Google rejects failed or incomplete Auth response (404) (1.230184ms)
+✔ Google rejects failed or incomplete Auth response (502) (0.971361ms)
+✔ Google rejects failed or incomplete Auth response (200) (0.955886ms)
+✔ network failure never creates a demo login for either login method (1.678067ms)
+✔ ordinary admin does not gain super-admin UI privileges (1.106982ms)
+✔ expired native refresh cannot restore a fabricated offline session (2.480863ms)
+✔ empty Google credential never calls the server (0.994828ms)
+✔ new session without refresh token cannot reuse the previous account refresh (1.037357ms)
+✔ native session without metadata cannot invent a user identity (0.828786ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 531.273251
+
+$ npx tsc --noEmit | PASS | Exit 0, không có output | typescript-check.log
+
+FUNCTIONAL TESTING
+ID | Test case | Expected result | Actual result | Evidence
+TC-01 | Cài đặt APK trên Android | Cài đặt thành công | Pending | Kiểm tra ZIP của APK đạt. Cài đặt trên Android chờ thiết bị.
+TC-02 | Đăng nhập tài khoản hợp lệ | Truy cập trang chủ | Pending | Kiểm thử auth giả lập đạt. Đăng nhập trên Android chờ thiết bị và tài khoản QA.
+TC-03 | Đăng nhập sai mật khẩu | Hiển thị thông báo lỗi | Pending | Nhập sai mật khẩu và quan sát thông báo trên Android chờ thiết bị và tài khoản QA.
+TC-04 | Xem trạng thái phòng | Hiển thị đúng trạng thái | Pass · Web demo | Hiển thị phòng mẫu đang trực.
+TC-05 | Quét thẻ sinh viên | Nhận diện MSSV | Pass · Web demo | Camera mô phỏng nhận mã DEMO001.
+TC-06 | Check-in hợp lệ | Backend ghi nhận lượt vào | Pass · Web demo + API | Giao diện xác nhận và PostgreSQL lưu lượt vào hợp lệ.
+TC-07 | Check-out hợp lệ | Backend ghi nhận lượt rời | Pass · Web demo + API | Giao diện xác nhận và PostgreSQL lưu thời điểm rời.
+TC-08 | Check-in trùng lặp | Không tạo lượt vào không hợp lệ | Pass · Web demo + API | Demo từ chối lượt trùng và backend giữ đúng một bản ghi.
+TC-09 | Xem lịch sử hoạt động | Hiển thị đúng dữ liệu | Pass · Web demo | Lịch sử hiển thị cả lượt vào và rời của mã mẫu.
+TC-10 | Xem danh sách ca trực | Tải danh sách thành công | Pass · Web demo | Tải màn hình danh sách và hiển thị trạng thái rỗng.
+TC-11 | Đăng ký ca trực | Đăng ký thành công | Pass · Web demo + API | Hiện màn hình xác nhận, backend trả HTTP 201.
+TC-12 | Xem Ca của tôi | Hiển thị ca đã đăng ký | Pass · Web demo + API | Ca vừa đặt xuất hiện trên giao diện và trong API.
+TC-13 | Bắt đầu ca hợp lệ | Backend xác nhận bắt đầu ca | Pass · Web demo + API | Giao diện hiện đang trực, HTTP 200 và ca được lưu ACTIVE.
+TC-14 | Kết thúc ca trực | Cập nhật trạng thái ca | Pass · Web demo + API | Giao diện hết ca đang trực, PostgreSQL lưu COMPLETED.
+TC-15 | Mất kết nối mạng | Hiển thị lỗi phù hợp | Pass · Web demo | Adapter mô phỏng mất kết nối, giao diện hiển thị lỗi.
+TC-16 | Từ chối quyền camera | Có thông báo và hướng dẫn | Pending | Chờ kiểm thử quyền camera trên Android.
+TC-17 | Khởi động lại ứng dụng | Khôi phục trạng thái hợp lệ | Pending | Chờ kiểm thử khôi phục phiên thực tế trên Android.
+
+REGRESSION TESTING – BETA FEEDBACK
+ID | Test case | Expected result | Actual result | Evidence
+RT-01 | Tải danh sách ca trống | Không còn lỗi 404 | Pass · API | HTTP 200 với slots=[].
+RT-02 | Đăng ký ca trực | Đăng ký thành công | Pass · Web demo + API | Hiện xác nhận đăng ký, HTTP 201 BOOKED.
+RT-03 | Phòng chưa cấu hình ca | Hiển thị trạng thái rỗng | Pass · Web demo + API | API trả slots=[]. Giao diện hướng dẫn chọn ngày/phòng khác.
+RT-04 | Check-in MSSV chưa có tài khoản | Hiển thị “Cần xem lại” | Pass · Web demo + API | API trả ACCOUNT_NOT_FOUND và giao diện hiện Cần xem lại.
+RT-05 | Dịch vụ xác minh tài khoản lỗi | Hiển thị “Chưa xác minh được” | Pass · Web demo + API | Dịch vụ giả lập trả HTTP 503, API trả VERIFICATION_UNAVAILABLE và giao diện hiện cảnh báo.
+RT-06 | Check-in rồi check-out | Hiển thị cả hai sự kiện | Pass · Web demo + API | Lịch sử có cả lượt vào và rời, PostgreSQL lưu hai mốc thời gian.
+RT-07 | Lọc lịch sử Vào/Rời | Hiển thị đúng từng loại sự kiện | Pass · Web demo | Bộ lọc hiện 4 lượt vào hoặc 1 lượt rời theo dữ liệu mẫu.
+RT-08 | Bắt đầu ca khi chưa đăng ký | Backend từ chối | Pass · API | HTTP 403 với đăng ký không tồn tại.
+RT-09 | Bắt đầu ca của người khác | Backend từ chối | Pass · API | HTTP 403 với đăng ký thuộc thành viên khác.
+RT-10 | Bắt đầu ca hợp lệ | Backend xác nhận thành công | Pass · Web demo + API | HTTP 200, PostgreSQL lưu ACTIVE và giao diện hiện đang trực.
+RT-11 | API bắt đầu ca gặp lỗi | Không hiển thị sai trạng thái ca đang chạy | Pass · Web demo | Adapter trả lỗi mạng, giao diện hiện thông báo và giữ ca ở trạng thái có thể bắt đầu.
+
+PLAYWRIGHT – WEB DEMO OUTPUT
+Expo Web demo | Chromium 141.0.7390.37 | synthetic fixtures and camera
+TC-04 | PASS (Web demo) | Phòng mẫu hiển thị ca đang trực.
+TC-05 TC-06 | PASS (Web demo) | Camera mô phỏng nhận mã mẫu và adapter xác nhận lượt vào.
+TC-08 | PASS (Web demo) | Quét trùng bị từ chối bởi adapter.
+TC-07 | PASS (Web demo) | Adapter xác nhận lượt rời.
+TC-09 RT-06 | PASS (Web demo) | Cùng lượt mẫu có cả sự kiện vào và rời trong Hoạt động.
+RT-07 | PASS (Web demo) | Bộ lọc Vào hiển thị 4 lượt vào, Ra hiển thị 1 lượt rời.
+TC-14 | PASS (Web demo) | Kết thúc ca mẫu cập nhật trạng thái trên trang chủ.
+TC-10 | PASS (Web demo) | Màn hình tải danh sách và hiển thị trạng thái rỗng từ adapter.
+TC-11 RT-02 | PASS (Web demo) | Màn hình xác nhận đăng ký thành công với adapter.
+TC-12 | PASS (Web demo) | Ca vừa đăng ký hiện trong Ca trực của tôi.
+TC-15 RT-11 | PASS (Web demo) | Lỗi mô phỏng hiển thị thông báo, ca vẫn có thể bắt đầu và không hiện đang trực.
+TC-13 RT-10 | PASS (Web demo) | Sau khi phục hồi kết nối mô phỏng, ca hợp lệ hiển thị đang trực.
+
+PLAYWRIGHT – WEB DEMO FIXTURE OUTPUT
+Expo Web demo | Chromium 141.0.7390.37 | synthetic fixtures and camera
+RT-03 | PASS (Web demo) | Danh sách slots rỗng hiển thị hướng dẫn chọn ngày/phòng khác.
+RT-04 | PASS (Web demo) | Phản hồi fixture ACCOUNT_NOT_FOUND hiển thị Cần xem lại.
+RT-05 | PASS (Web demo) | Phản hồi fixture VERIFICATION_UNAVAILABLE hiển thị Chưa xác minh được.
+
+GO – API / POSTGRESQL INTEGRATION OUTPUT
+=== RUN   TestAssignment3Integration
+2026/12/23 15:44:21 [DB] Migrations applied successfully
+=== RUN   TestAssignment3Integration/RT-01_RT-03_empty_availability
+    assignment3_integration_test.go:85: HTTP 200 with slots=[] for active room without configured slots
+=== RUN   TestAssignment3Integration/RT-02_TC-12_booking
+    assignment3_integration_test.go:91: HTTP 201 BOOKED, HTTP 200 listing includes the persisted booking
+=== RUN   TestAssignment3Integration/RT-04_account_missing
+2026/12/23 15:44:21 [EVENT:dutylog.presence.v1] CHECK_IN student=QA-MISSING room=QA-ROOM valid_member=false scanner=Staff 101
+    assignment3_integration_test.go:95: HTTP 200 with ACCOUNT_NOT_FOUND and review message after stub returned empty results
+=== RUN   TestAssignment3Integration/RT-05_verification_unavailable
+2026/12/23 15:44:21 [CHECKIN] Membership verification check error: user lookup returned HTTP 503
+2026/12/23 15:44:21 [EVENT:dutylog.presence.v1] CHECK_IN student=QA-UNAVAILABLE room=QA-ROOM valid_member=false scanner=Staff 101
+    assignment3_integration_test.go:99: HTTP 200 with VERIFICATION_UNAVAILABLE and warning after the auth stub returned HTTP 503
+=== RUN   TestAssignment3Integration/TC-06_TC-07_TC-08_presence
+2026/12/23 15:44:21 [EVENT:dutylog.presence.v1] CHECK_IN student=QA-MEMBER room=QA-ROOM valid_member=true scanner=Staff 101
+2026/12/23 15:44:21 [CHECKIN_DEDUP] Duplicate scan suppressed for student QA-MEMBER in room QA-ROOM (original at 2026-12-23T08:44:21Z)
+2026/12/23 15:44:21 [EVENT:dutylog.presence.v1] CHECK_IN student=QA-MEMBER room=QA-ROOM valid_member=true scanner=Staff 101
+2026/12/23 15:44:21 [EVENT:dutylog.presence.v1] CHECK_OUT student=QA-MEMBER room=QA-ROOM duration=0s
+    assignment3_integration_test.go:109: HTTP 200 entry and exit, duplicate suppressed, exactly one persisted presence row
+=== RUN   TestAssignment3Integration/RT-08_RT-09_RT-10_shift_start
+    assignment3_integration_test.go:115: RT-08 HTTP 403 for a missing registration
+    assignment3_integration_test.go:117: RT-09 HTTP 403 for another member's registration
+    assignment3_integration_test.go:123: RT-10 HTTP 200, one ACTIVE shift persisted
+    assignment3_integration_test.go:128: TC-14 HTTP 200, shift persisted as COMPLETED
+--- PASS: TestAssignment3Integration (0.12s)
+    --- PASS: TestAssignment3Integration/RT-01_RT-03_empty_availability (0.00s)
+    --- PASS: TestAssignment3Integration/RT-02_TC-12_booking (0.01s)
+    --- PASS: TestAssignment3Integration/RT-04_account_missing (0.01s)
+    --- PASS: TestAssignment3Integration/RT-05_verification_unavailable (0.00s)
+    --- PASS: TestAssignment3Integration/TC-06_TC-07_TC-08_presence (0.01s)
+    --- PASS: TestAssignment3Integration/RT-08_RT-09_RT-10_shift_start (0.04s)
+PASS
+ok  	github.com/Big-Data-Club/BDCHub-DutyLog/backend/internal/registration	0.127s
