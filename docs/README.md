@@ -117,7 +117,53 @@ See [Google's setup guide](https://developers.google.com/identity/gsi/web/guides
 Accounts that are missing, pending approval or blocked receive an error;
 new users must register on BDC Hub first. Web tokens stay in memory and reloading
 requires login again. Native credentials still use SecureStore; the Google
-button integration is **web only**, native Google sign-in is not implemented.
+button uses Google Identity Services on web. Android uses the native Google
+Sign-In SDK and exchanges the resulting ID token with the same Auth endpoint.
+iOS Google sign-in is not implemented.
+
+### Google login in Android APKs
+
+Android builds must include `@react-native-google-signin/google-signin`; the
+Android-specific component is `mobile/src/components/GoogleSignIn.android.tsx`.
+Version 13.2.0 is pinned for this Expo SDK 51 / React Native 0.74 project. Its
+Android native module is autolinked; this app uses BDC Auth, not Firebase, so it
+does not require a Firebase config file. The Google picker requires a rebuilt
+APK or development build, not Expo Go. Password login remains available in
+Expo Go. The web component remains separate.
+
+In the same Google Cloud project as the **Web OAuth client** used by BDC Auth,
+create or verify an **Android OAuth client** with:
+
+- Package name: `com.bigdataclub.clbcheckin`.
+- SHA-1: the certificate fingerprint of the APK signing key used for that build.
+  For `BDCHub-DutyLog-v1.0.0-beta.apk` in this checkout, the signer is
+  `97:40:24:05:C2:CA:75:3B:67:87:AF:9E:D4:5A:EE:A4:38:3A:1E:C1`.
+  A build using another key needs its own Android client entry. Get EAS signing
+  details with `eas credentials -p android`; Play App Signing can use a different
+  certificate from the APK distributed directly.
+
+Set `EXPO_PUBLIC_GOOGLE_CLIENT_ID` at **build time** to the Web client ID accepted
+by BDC Auth. Do not put the Android client ID in this variable. Local Expo loads
+it from `mobile/.env`; cloud builds also need it available in the selected EAS
+environment or build profile. OAuth client IDs are public; client secrets must
+never be put in `EXPO_PUBLIC_*` variables.
+
+After confirming Google Cloud and EAS configuration, build from `mobile/`:
+
+```bash
+eas build --platform android --profile production-apk
+```
+
+Install the newly generated APK. Reinstalling the old APK or restarting Expo
+does not add the native module to it. Test account selection, cancellation,
+network failure and an approved BDC Hub account on a phone with Google Play
+Services. An SDK `DEVELOPER_ERROR` / code `10` usually means the package,
+signing certificate or client ID needs checking. A backend 401 instead requires
+checking the Auth token audience; account approval restrictions still apply.
+
+References: [SDK configuration](https://react-native-google-signin.github.io/docs/setting-up/get-config-file),
+[Android setup](https://react-native-google-signin.github.io/docs/setting-up/android)
+and [Expo native build setup](https://react-native-google-signin.github.io/docs/setting-up/expo).
 
 Troubleshooting:
 

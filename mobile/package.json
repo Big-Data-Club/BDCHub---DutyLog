@@ -7,10 +7,11 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "web:remote": "node ../scripts/run-expo-web.mjs",
-    "test:auth": "node --test ../scripts/auth-client.test.cjs"
+    "test:auth": "node --test ../scripts/auth-client.test.cjs ../scripts/google-signin-android.test.cjs"
   },
   "dependencies": {
     "@expo/metro-runtime": "~3.2.3",
+    "@react-native-google-signin/google-signin": "13.2.0",
     "expo": "~51.0.0",
     "expo-barcode-scanner": "~13.0.0",
     "expo-camera": "~15.0.0",

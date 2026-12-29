@@ -55,7 +55,7 @@ export const LoginScreen: React.FC<Props> = ({ onLoginSuccess }) => {
         <ActionButton title={busy ? 'Đang đăng nhập…' : 'Đăng nhập'} disabled={busy} onPress={submit}/>
         {busy ? <ActivityIndicator color={palette.blue} style={{ marginTop: 8 }} /> : null}
         <View style={styles.divider}><View style={styles.line}/><Text style={styles.dividerText}>hoặc</Text><View style={styles.line}/></View>
-        <GoogleSignIn disabled={busy} onError={setError} onCredential={async credential => {
+        <GoogleSignIn disabled={busy} onBusyChange={setBusy} onError={setError} onCredential={async credential => {
           setBusy(true); setError('');
           try { onLoginSuccess(await loginWithGoogle(credential)); }
           catch (e: any) { setError(e?.message || 'Đăng nhập Google thất bại.'); }
